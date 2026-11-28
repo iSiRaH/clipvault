@@ -7,6 +7,9 @@
     "build": "pnpm --filter desktop build",
     "tauri": "pnpm --filter desktop tauri",
     "tauri:dev": "pnpm --filter desktop tauri dev",
-    "tauri:build": "pnpm --filter desktop tauri build"
+    "tauri:build": "pnpm --filter desktop tauri build",
+    "backend": "cargo run -p desktop --bin desktop",
+    "backend:test": "cargo test --workspace",
+    "backend:build": "cargo build --release --bin desktop"
   }
 }

@@ -6,17 +6,22 @@ use tokio::sync::watch;
 #[cfg(target_os = "linux")]
 use platform_linux::LinuxClipboardProvider;
 
-// Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-#[tauri::command]
-fn greet(name: &str) -> String {
-    format!("Hello, {}! You've been greeted from Rust!", name)
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
-        .invoke_handler(tauri::generate_handler![greet])
+        .plugin(
+            shortcuts::builder()
+                .with_shortcut(shortcuts::SHORTCUT_SUPER_V)
+                .expect("failed to register Super+V shortcut")
+                .with_handler(|_app, shortcut, event| {
+                    if event.state == shortcuts::ShortcutState::Pressed {
+                        println!("[TEST] Super + V key combination pressed: {:?}", shortcut);
+                    }
+                })
+                .build(),
+        )
+        .invoke_handler(tauri::generate_handler![])
         .setup(|app| {
             #[cfg(target_os = "linux")]
             {
