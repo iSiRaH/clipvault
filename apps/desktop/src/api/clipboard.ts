@@ -262,3 +262,21 @@ export async function hidePopupWindow(): Promise<void> {
   return invoke<void>('hide_popup_window');
 }
 
+export interface DashboardStats {
+  /** Total clipboard items in the database. */
+  total_count: number;
+  /** Number of pinned items. */
+  pinned_count: number;
+  /** Total raw byte size of all stored payloads. */
+  total_bytes: number;
+  /**
+   * Per-day copy counts for the last 7 days, oldest first.
+   * Index 0 = 6 days ago, index 6 = today.
+   */
+  daily_counts: number[];
+}
+
+export async function getDashboardStats(): Promise<DashboardStats> {
+  return invoke<DashboardStats>('get_dashboard_stats');
+}
+

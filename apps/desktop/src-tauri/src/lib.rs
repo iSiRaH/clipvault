@@ -50,6 +50,7 @@ pub fn run() {
             controllers::set_duplicate_policy,
             controllers::open_dashboard_window,
             controllers::hide_popup_window,
+            controllers::get_dashboard_stats,
         ])
         .setup(|app| {
             let db_path = app.path().app_data_dir()?.join("clipvault.db");

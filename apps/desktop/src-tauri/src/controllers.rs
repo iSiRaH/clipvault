@@ -1,7 +1,7 @@
 use std::sync::{Arc, RwLock};
 
 use clipboard_core::{ClipboardContent, ClipboardItem};
-use clipboard_storage::{ClipboardStorage, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem};
+use clipboard_storage::{ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem};
 use serde::Deserialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
@@ -320,6 +320,15 @@ pub fn hide_popup_window(app: AppHandle) -> Result<(), String> {
         popup.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Returns aggregate statistics for the dashboard overview.
+#[tauri::command]
+pub fn get_dashboard_stats(state: State<'_, AppState>) -> Result<DashboardStats, String> {
+    state
+        .storage
+        .get_dashboard_stats()
+        .map_err(|e| e.to_string())
 }
 
 #[cfg(test)]

@@ -14,6 +14,19 @@ use uuid::Uuid;
 
 const DEFAULT_PREVIEW_CHARS: usize = 240;
 
+/// Aggregate statistics returned to the dashboard UI.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DashboardStats {
+    /// Total number of stored clipboard items (pinned + unpinned).
+    pub total_count: usize,
+    /// Number of pinned items.
+    pub pinned_count: usize,
+    /// Sum of `byte_size` across all stored items (raw payload bytes).
+    pub total_bytes: u64,
+    /// Per-day copy counts for the last 7 days, oldest first (index 0 = 6 days ago, index 6 = today).
+    pub daily_counts: Vec<i64>,
+}
+
 #[derive(Debug, Error)]
 pub enum StorageError {
     #[error("SQLite error: {0}")]
@@ -410,6 +423,68 @@ impl ClipboardStorage {
         let count: i64 =
             conn.query_row("SELECT COUNT(*) FROM clipboard_items", [], |row| row.get(0))?;
         Ok(count as usize)
+    }
+
+    /// Returns aggregate dashboard statistics.
+    pub fn get_dashboard_stats(&self) -> Result<DashboardStats, StorageError> {
+        let conn = self.conn.lock().expect("storage mutex poisoned");
+
+        let total_count: i64 =
+            conn.query_row("SELECT COUNT(*) FROM clipboard_items", [], |row| row.get(0))?;
+
+        let pinned_count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM clipboard_items WHERE is_pinned = 1",
+            [],
+            |row| row.get(0),
+        )?;
+
+        let total_bytes: i64 = conn.query_row(
+            "SELECT COALESCE(SUM(byte_size), 0) FROM clipboard_items",
+            [],
+            |row| row.get(0),
+        )?;
+
+        // Per-day counts for the last 7 calendar days (UTC).
+        // Returns rows of (day_offset INTEGER, count INTEGER) where 0 = today,
+        // 1 = yesterday, ... 6 = 6 days ago.
+        let now_ms = Utc::now().timestamp_millis();
+        let ms_per_day: i64 = 86_400_000;
+        // Align to start-of-today UTC
+        let start_of_today_ms = now_ms - (now_ms % ms_per_day);
+        let cutoff_ms = start_of_today_ms - 6 * ms_per_day;
+
+        let mut stmt = conn.prepare(
+            "SELECT ((?1 - updated_at) / ?2) AS day_offset, COUNT(*) AS cnt
+             FROM clipboard_items
+             WHERE updated_at >= ?3
+             GROUP BY day_offset
+             ORDER BY day_offset ASC",
+        )?;
+        let rows = stmt.query_map(
+            params![start_of_today_ms, ms_per_day, cutoff_ms],
+            |row| {
+                let offset: i64 = row.get(0)?;
+                let count: i64 = row.get(1)?;
+                Ok((offset, count))
+            },
+        )?;
+
+        let mut daily_counts: Vec<i64> = vec![0i64; 7];
+        for row in rows {
+            let (offset, count) = row?;
+            if offset >= 0 && offset < 7 {
+                daily_counts[offset as usize] = count;
+            }
+        }
+        // Reverse so index 0 = oldest day, index 6 = today
+        daily_counts.reverse();
+
+        Ok(DashboardStats {
+            total_count: total_count as usize,
+            pinned_count: pinned_count as usize,
+            total_bytes: total_bytes as u64,
+            daily_counts,
+        })
     }
 }
 
