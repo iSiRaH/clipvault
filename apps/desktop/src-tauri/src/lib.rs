@@ -1,6 +1,10 @@
+mod controllers;
+
 use std::sync::Arc;
 use std::time::Duration;
-use tauri::{Emitter, Listener};
+use clipboard_storage::ClipboardStorage;
+use controllers::{AppState, persist_captured_item};
+use tauri::{Emitter, Listener, Manager};
 use tokio::sync::watch;
 
 #[cfg(target_os = "linux")]
@@ -22,20 +26,54 @@ pub fn run() {
                 })
                 .build(),
         )
-        .invoke_handler(tauri::generate_handler![])
+        .invoke_handler(tauri::generate_handler![
+            controllers::save_clipboard_item,
+            controllers::list_clipboard_items,
+            controllers::get_clipboard_item,
+            controllers::search_clipboard_items,
+            controllers::set_clipboard_item_pinned,
+            controllers::set_clipboard_item_title,
+            controllers::delete_clipboard_item,
+            controllers::clear_unpinned_items,
+            controllers::add_clipboard_item_tag,
+            controllers::remove_clipboard_item_tag,
+            controllers::enforce_history_limit,
+            controllers::prune_old_items,
+            controllers::set_duplicate_policy,
+        ])
         .setup(|app| {
+            let db_path = app
+                .path()
+                .app_data_dir()?
+                .join("clipvault.db");
+            let storage = Arc::new(ClipboardStorage::open(&db_path)?);
+            let state = AppState::new(Arc::clone(&storage));
+            let duplicate_policy = Arc::clone(&state.duplicate_policy);
+            app.manage(state);
+
             #[cfg(target_os = "linux")]
             {
                 let handle = app.handle().clone();
                 let (shutdown_tx, shutdown_rx) = watch::channel(false);
                 let (event_tx, mut event_rx) = tokio::sync::mpsc::channel(100);
 
-                // Spawn event receiver to emit to frontend
+                // Persist captured items to SQLite and emit to the frontend
                 tauri::async_runtime::spawn(async move {
                     while let Some(event) = event_rx.recv().await {
                         match event {
-                            clipboard_core::ClipboardEvent::ItemCaptured(item) => {
-                                let _ = handle.emit("clipboard://item", item);
+                            clipboard_core::ClipboardEvent::ItemCaptured(mut item) => {
+                                let policy = *duplicate_policy
+                                    .read()
+                                    .expect("duplicate_policy lock poisoned");
+                                match persist_captured_item(&storage, &mut item, policy) {
+                                    Ok(true) => {
+                                        let _ = handle.emit("clipboard://item", item);
+                                    }
+                                    Ok(false) => {}
+                                    Err(err) => {
+                                        let _ = handle.emit("clipboard://error", err);
+                                    }
+                                }
                             }
                             clipboard_core::ClipboardEvent::BackendError(err) => {
                                 let _ = handle.emit("clipboard://error", err);
