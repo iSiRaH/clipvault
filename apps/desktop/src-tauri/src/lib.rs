@@ -8,6 +8,7 @@ use platform_linux::LinuxClipboardProvider;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    println!("[TEST] Hello from Rust!");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(
