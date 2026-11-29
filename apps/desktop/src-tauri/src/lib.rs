@@ -1,9 +1,9 @@
 mod controllers;
 
-use std::sync::Arc;
-use std::time::Duration;
 use clipboard_storage::ClipboardStorage;
 use controllers::{AppState, persist_captured_item};
+use std::sync::Arc;
+use std::time::Duration;
 use tauri::{Emitter, Listener, Manager};
 use tokio::sync::watch;
 
@@ -19,9 +19,17 @@ pub fn run() {
             shortcuts::builder()
                 .with_shortcut(shortcuts::SHORTCUT_SUPER_V)
                 .expect("failed to register Super+V shortcut")
-                .with_handler(|_app, shortcut, event| {
+                .with_handler(|app, _shortcut, event| {
                     if event.state == shortcuts::ShortcutState::Pressed {
-                        println!("[TEST] Super + V key combination pressed: {:?}", shortcut);
+                        if let Some(popup) = app.get_webview_window("popup") {
+                            let is_visible = popup.is_visible().unwrap_or(false);
+                            if is_visible {
+                                let _ = popup.hide();
+                            } else {
+                                let _ = popup.show();
+                                let _ = popup.set_focus();
+                            }
+                        }
                     }
                 })
                 .build(),
@@ -40,12 +48,11 @@ pub fn run() {
             controllers::enforce_history_limit,
             controllers::prune_old_items,
             controllers::set_duplicate_policy,
+            controllers::open_dashboard_window,
+            controllers::hide_popup_window,
         ])
         .setup(|app| {
-            let db_path = app
-                .path()
-                .app_data_dir()?
-                .join("clipvault.db");
+            let db_path = app.path().app_data_dir()?.join("clipvault.db");
             let storage = Arc::new(ClipboardStorage::open(&db_path)?);
             let state = AppState::new(Arc::clone(&storage));
             let duplicate_policy = Arc::clone(&state.duplicate_policy);

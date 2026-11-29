@@ -254,3 +254,11 @@ export async function setDuplicatePolicy(
   return invoke<void>('set_duplicate_policy', { policy });
 }
 
+export async function openDashboardWindow(tab?: string): Promise<void> {
+  return invoke<void>('open_dashboard_window', { tab: tab ?? null });
+}
+
+export async function hidePopupWindow(): Promise<void> {
+  return invoke<void>('hide_popup_window');
+}
+

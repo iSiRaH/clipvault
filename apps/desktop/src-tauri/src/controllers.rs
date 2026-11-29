@@ -3,7 +3,7 @@ use std::sync::{Arc, RwLock};
 use clipboard_core::{ClipboardContent, ClipboardItem};
 use clipboard_storage::{ClipboardStorage, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem};
 use serde::Deserialize;
-use tauri::State;
+use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
 /// Shared application state exposed to Tauri commands and background tasks.
@@ -57,6 +57,10 @@ fn parse_uuid(id: &str) -> Result<Uuid, String> {
     Uuid::parse_str(id).map_err(|e| format!("invalid item id '{id}': {e}"))
 }
 
+fn notify_changed(app: &AppHandle) {
+    let _ = app.emit("clipboard://changed", ());
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ListItemsRequest {
@@ -71,13 +75,14 @@ pub struct ListItemsRequest {
 /// Saves a clipboard item directly to the database (e.g., from manual/frontend actions).
 #[tauri::command]
 pub fn save_clipboard_item(
+    app: AppHandle,
     state: State<'_, AppState>,
     content: ClipboardContent,
     source_app: Option<String>,
 ) -> Result<StoredItem, String> {
     let mut item = ClipboardItem::new(content);
-    if let Some(app) = source_app {
-        item = item.with_source_app(app);
+    if let Some(source) = source_app {
+        item = item.with_source_app(source);
     }
 
     let outcome = state
@@ -85,11 +90,14 @@ pub fn save_clipboard_item(
         .insert_item(&item, state.current_policy())
         .map_err(|e| e.to_string())?;
 
-    state
+    let stored = state
         .storage
         .get_item(outcome.id())
         .map_err(|e| e.to_string())?
-        .ok_or_else(|| "inserted item not found in database".to_string())
+        .ok_or_else(|| "inserted item not found in database".to_string())?;
+
+    notify_changed(&app);
+    Ok(stored)
 }
 
 /// Lists clipboard items from SQLite with optional filtering and pagination.
@@ -141,47 +149,73 @@ pub fn search_clipboard_items(
 /// Pins or unpins a clipboard item.
 #[tauri::command]
 pub fn set_clipboard_item_pinned(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     pinned: bool,
 ) -> Result<bool, String> {
     let uuid = parse_uuid(&id)?;
-    state
+    let updated = state
         .storage
         .set_pinned(uuid, pinned)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if updated {
+        notify_changed(&app);
+    }
+    Ok(updated)
 }
 
 /// Sets or clears the optional user-facing title of a clipboard item.
 #[tauri::command]
 pub fn set_clipboard_item_title(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     title: Option<String>,
 ) -> Result<bool, String> {
     let uuid = parse_uuid(&id)?;
-    state
+    let updated = state
         .storage
         .set_title(uuid, title.as_deref())
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if updated {
+        notify_changed(&app);
+    }
+    Ok(updated)
 }
 
 /// Deletes a single clipboard item by UUID.
 #[tauri::command]
-pub fn delete_clipboard_item(state: State<'_, AppState>, id: String) -> Result<bool, String> {
+pub fn delete_clipboard_item(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<bool, String> {
     let uuid = parse_uuid(&id)?;
-    state.storage.delete_item(uuid).map_err(|e| e.to_string())
+    let deleted = state
+        .storage
+        .delete_item(uuid)
+        .map_err(|e| e.to_string())?;
+    if deleted {
+        notify_changed(&app);
+    }
+    Ok(deleted)
 }
 
 /// Deletes all unpinned clipboard items, returning the number removed.
 #[tauri::command]
-pub fn clear_unpinned_items(state: State<'_, AppState>) -> Result<usize, String> {
-    state.storage.clear_unpinned().map_err(|e| e.to_string())
+pub fn clear_unpinned_items(app: AppHandle, state: State<'_, AppState>) -> Result<usize, String> {
+    let removed = state.storage.clear_unpinned().map_err(|e| e.to_string())?;
+    if removed > 0 {
+        notify_changed(&app);
+    }
+    Ok(removed)
 }
 
 /// Attaches a tag to a clipboard item.
 #[tauri::command]
 pub fn add_clipboard_item_tag(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     tag: String,
@@ -190,42 +224,62 @@ pub fn add_clipboard_item_tag(
     state
         .storage
         .add_tag(uuid, &tag)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    notify_changed(&app);
+    Ok(())
 }
 
 /// Removes a tag from a clipboard item.
 #[tauri::command]
 pub fn remove_clipboard_item_tag(
+    app: AppHandle,
     state: State<'_, AppState>,
     id: String,
     tag: String,
 ) -> Result<bool, String> {
     let uuid = parse_uuid(&id)?;
-    state
+    let removed = state
         .storage
         .remove_tag(uuid, &tag)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if removed {
+        notify_changed(&app);
+    }
+    Ok(removed)
 }
 
 /// Enforces the maximum number of unpinned items retained in SQLite.
 #[tauri::command]
 pub fn enforce_history_limit(
+    app: AppHandle,
     state: State<'_, AppState>,
     max_items: usize,
 ) -> Result<usize, String> {
-    state
+    let removed = state
         .storage
         .enforce_max_history(max_items)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if removed > 0 {
+        notify_changed(&app);
+    }
+    Ok(removed)
 }
 
 /// Prunes unpinned items older than `max_age_days`.
 #[tauri::command]
-pub fn prune_old_items(state: State<'_, AppState>, max_age_days: u32) -> Result<usize, String> {
-    state
+pub fn prune_old_items(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    max_age_days: u32,
+) -> Result<usize, String> {
+    let removed = state
         .storage
         .prune_older_than(max_age_days)
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+    if removed > 0 {
+        notify_changed(&app);
+    }
+    Ok(removed)
 }
 
 /// Updates the duplicate policy used when capturing copied items.
@@ -239,6 +293,32 @@ pub fn set_duplicate_policy(
         .write()
         .expect("duplicate_policy lock poisoned");
     *guard = policy;
+    Ok(())
+}
+
+/// Shows and focuses the dashboard window, optionally navigating to a tab, and hides the popup.
+#[tauri::command]
+pub fn open_dashboard_window(app: AppHandle, tab: Option<String>) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window("popup") {
+        let _ = popup.hide();
+    }
+    if let Some(dashboard) = app.get_webview_window("dashboard") {
+        let _ = dashboard.unminimize();
+        dashboard.show().map_err(|e| e.to_string())?;
+        dashboard.set_focus().map_err(|e| e.to_string())?;
+    }
+    if let Some(target_tab) = tab {
+        let _ = app.emit("app://navigate", target_tab);
+    }
+    Ok(())
+}
+
+/// Hides the quick-paste popup window.
+#[tauri::command]
+pub fn hide_popup_window(app: AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window("popup") {
+        popup.hide().map_err(|e| e.to_string())?;
+    }
     Ok(())
 }
 

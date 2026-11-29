@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { openDashboardWindow } from '../api/clipboard';
 import { ClipboardItem } from '../types';
 import { ClipboardSearch } from './common/ClipboardSearch';
 import { ClipboardFilters } from './common/ClipboardFilters';
@@ -107,8 +108,10 @@ export const QuickPopup: React.FC = () => {
         <div className="flex items-center gap-1">
           <button 
             onClick={() => {
-              setWindowMode('window');
-              setActiveTab('settings');
+              openDashboardWindow('settings').catch(() => {
+                setWindowMode('window');
+                setActiveTab('settings');
+              });
             }}
             title="Settings"
             className="p-1.5 rounded-md hover:bg-[#374151] text-[#9CA3AF] hover:text-[#F9FAFB] transition-colors"
@@ -298,8 +301,10 @@ export const QuickPopup: React.FC = () => {
 
         <button
           onClick={() => {
-            setWindowMode('window');
-            setActiveTab('overview');
+            openDashboardWindow('overview').catch(() => {
+              setWindowMode('window');
+              setActiveTab('overview');
+            });
           }}
           className="flex items-center gap-1 text-[#06B6D4] hover:underline font-medium"
         >

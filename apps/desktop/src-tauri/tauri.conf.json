@@ -12,9 +12,23 @@
   "app": {
     "windows": [
       {
-        "title": "desktop",
-        "width": 800,
-        "height": 600
+        "label": "dashboard",
+        "title": "ClipVault",
+        "width": 1000,
+        "height": 680,
+        "visible": true
+      },
+      {
+        "label": "popup",
+        "title": "ClipVault Quick Paste",
+        "width": 460,
+        "height": 540,
+        "decorations": false,
+        "alwaysOnTop": true,
+        "skipTaskbar": true,
+        "resizable": false,
+        "center": true,
+        "visible": false
       }
     ],
     "security": {

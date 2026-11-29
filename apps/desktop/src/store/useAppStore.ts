@@ -262,6 +262,16 @@ export const useAppStore = create<AppStore>((set, get) => ({
           get().showToast(`Clipboard error: ${event.payload}`);
         }
       }).catch(() => {});
+
+      listen('clipboard://changed', () => {
+        get().refreshItems();
+      }).catch(() => {});
+
+      listen<NavTab>('app://navigate', (event) => {
+        if (event.payload) {
+          get().setActiveTab(event.payload);
+        }
+      }).catch(() => {});
     } catch {
       // Safe fallback outside Tauri runtime
     }
