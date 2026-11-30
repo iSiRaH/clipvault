@@ -8,6 +8,8 @@
     "tauri": "pnpm --filter desktop tauri",
     "tauri:dev": "pnpm --filter desktop tauri dev",
     "tauri:build": "pnpm --filter desktop tauri build",
+    "package:linux": "pnpm --filter desktop tauri build --bundles deb,rpm,appimage",
+    "package:windows": "pnpm --filter desktop tauri build --bundles nsis,msi",
     "backend": "cargo run -p desktop --bin desktop",
     "backend:test": "cargo test --workspace",
     "backend:build": "cargo build --release --bin desktop"

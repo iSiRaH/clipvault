@@ -100,13 +100,43 @@ cargo test --workspace
 
 ### 4. Building for Production
 
-To create an optimized production build of the desktop application:
+Build packages on their native platform. The output is in
+`target/release/bundle/`.
+
+#### Ubuntu and Fedora packages
+
+On Ubuntu (or another Debian-based distribution), install the prerequisites
+listed above, then run:
 
 ```bash
-pnpm tauri:build
+pnpm package:linux
 ```
 
-The compiled binaries and packages (e.g. AppImage, deb, rpm depending on OS) will be located in `apps/desktop/src-tauri/target/release/bundle/`.
+This generates a `.deb` for Ubuntu/Debian, an `.rpm` for Fedora/RHEL, and an
+`.AppImage` for portable Linux installs. Build on Linux rather than attempting
+to cross-compile from Windows.
+
+On Fedora, use the Fedora prerequisites above and install `rpm-build` before
+running the same command.
+
+#### Windows installer
+
+Run this from a Windows machine or a Windows CI runner with Rust, Node.js, and
+pnpm installed:
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm package:windows
+```
+
+It produces both a per-user NSIS `.exe` installer and a `.msi` installer. The
+NSIS installer downloads Microsoft's WebView2 runtime if it is not already
+installed. To distribute the installers publicly, sign the generated `.exe`
+and `.msi` with your Windows code-signing certificate.
+
+The included GitHub Actions workflow runs these native builds when a `v*` tag
+is pushed, or manually from the Actions tab, and uploads the installers as
+workflow artifacts.
 
 ---
 
@@ -119,4 +149,6 @@ The compiled binaries and packages (e.g. AppImage, deb, rpm depending on OS) wil
 | `pnpm tauri` | `pnpm --filter desktop tauri` | Runs Tauri CLI commands |
 | `pnpm tauri:dev` | `pnpm --filter desktop tauri dev` | Runs the full desktop app in dev mode |
 | `pnpm tauri:build` | `pnpm --filter desktop tauri build` | Bundles the desktop app for release |
+| `pnpm package:linux` | `pnpm --filter desktop tauri build --bundles deb,rpm,appimage` | Creates Ubuntu/Debian, Fedora/RHEL, and portable Linux packages |
+| `pnpm package:windows` | `pnpm --filter desktop tauri build --bundles nsis,msi` | Creates Windows NSIS and MSI installers (run on Windows) |
 
