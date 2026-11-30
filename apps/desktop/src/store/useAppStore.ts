@@ -20,7 +20,9 @@ import {
   setDuplicatePolicy,
 } from '../api/clipboard';
 
-const INITIAL_SETTINGS: SettingsState = {
+const SETTINGS_STORAGE_KEY = 'clipvault.settings';
+
+const DEFAULT_SETTINGS: SettingsState = {
   autostart: true,
   minimizeToTray: true,
   launchBehavior: 'popup',
@@ -36,6 +38,37 @@ const INITIAL_SETTINGS: SettingsState = {
   theme: 'dark',
   density: 'compact',
 };
+
+function loadPersistedSettings(): SettingsState {
+  if (typeof window === 'undefined') return DEFAULT_SETTINGS;
+  try {
+    const raw = window.localStorage.getItem(SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<SettingsState>;
+    const theme =
+      parsed.theme === 'light' || parsed.theme === 'dark' || parsed.theme === 'system'
+        ? parsed.theme
+        : DEFAULT_SETTINGS.theme;
+    const density =
+      parsed.density === 'compact' || parsed.density === 'comfortable'
+        ? parsed.density
+        : DEFAULT_SETTINGS.density;
+    return { ...DEFAULT_SETTINGS, ...parsed, theme, density };
+  } catch {
+    return DEFAULT_SETTINGS;
+  }
+}
+
+function persistSettings(settings: SettingsState) {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // Ignore storage failures (private mode/quota)
+  }
+}
+
+const INITIAL_SETTINGS: SettingsState = loadPersistedSettings();
 
 let backendListenersInitialized = false;
 
@@ -221,6 +254,7 @@ export const useAppStore = create<AppStore>((set, get) => ({
     set((state) => ({
       settings: { ...state.settings, ...updates },
     }));
+    persistSettings(get().settings);
 
     if (updates.duplicatePolicy) {
       setDuplicatePolicy(updates.duplicatePolicy).catch(() => {});

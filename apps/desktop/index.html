@@ -1,10 +1,25 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="dark">
   <head>
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/vite.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tauri + React + Typescript</title>
+    <script>
+      (() => {
+        try {
+          const raw = localStorage.getItem('clipvault.settings');
+          const parsed = raw ? JSON.parse(raw) : null;
+          const theme = parsed && typeof parsed.theme === 'string' ? parsed.theme : 'dark';
+          const prefersLight = window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches;
+          const resolved = theme === 'light' || (theme === 'system' && prefersLight) ? 'light' : 'dark';
+          document.documentElement.classList.remove('dark', 'light');
+          document.documentElement.classList.add(resolved);
+        } catch {
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
   </head>
 
   <body>

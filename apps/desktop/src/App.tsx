@@ -1,4 +1,4 @@
-import { useEffect, useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import './App.css';
 import { useAppStore } from './store/useAppStore';
@@ -24,14 +24,15 @@ function getWindowLabel(): string | null {
   }
 }
 
+function getSystemThemeClass(): 'dark' | 'light' {
+  if (typeof window === 'undefined' || !window.matchMedia) return 'dark';
+  return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
+}
+
 /** Map the settings theme value to a root CSS class. */
-function resolveThemeClass(theme: string): string {
+function resolveThemeClass(theme: string, systemTheme: 'dark' | 'light'): 'dark' | 'light' {
   if (theme === 'light') return 'light';
-  if (theme === 'system') {
-    return window.matchMedia?.('(prefers-color-scheme: light)').matches
-      ? 'light'
-      : 'dark';
-  }
+  if (theme === 'system') return systemTheme;
   return 'dark';
 }
 
@@ -50,7 +51,23 @@ export function App() {
   }, [initBackendListener]);
 
   const windowLabel = useMemo(() => getWindowLabel(), []);
-  const themeClass = resolveThemeClass(settings.theme);
+  const [systemTheme, setSystemTheme] = useState<'dark' | 'light'>(() => getSystemThemeClass());
+  const themeClass = resolveThemeClass(settings.theme, systemTheme);
+
+  useEffect(() => {
+    if (settings.theme !== 'system' || typeof window === 'undefined' || !window.matchMedia) return;
+    const media = window.matchMedia('(prefers-color-scheme: light)');
+    const update = () => setSystemTheme(media.matches ? 'light' : 'dark');
+    update();
+
+    if (typeof media.addEventListener === 'function') {
+      media.addEventListener('change', update);
+      return () => media.removeEventListener('change', update);
+    }
+
+    media.addListener(update);
+    return () => media.removeListener(update);
+  }, [settings.theme]);
 
   // Keep <html> class in sync so CSS vars update everywhere
   useEffect(() => {
