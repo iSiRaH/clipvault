@@ -24,6 +24,17 @@ function getWindowLabel(): string | null {
   }
 }
 
+/** Map the settings theme value to a root CSS class. */
+function resolveThemeClass(theme: string): string {
+  if (theme === 'light') return 'light';
+  if (theme === 'system') {
+    return window.matchMedia?.('(prefers-color-scheme: light)').matches
+      ? 'light'
+      : 'dark';
+  }
+  return 'dark';
+}
+
 export function App() {
   const {
     windowMode,
@@ -39,18 +50,24 @@ export function App() {
   }, [initBackendListener]);
 
   const windowLabel = useMemo(() => getWindowLabel(), []);
-  const isLight = settings.theme === 'light';
+  const themeClass = resolveThemeClass(settings.theme);
+
+  // Keep <html> class in sync so CSS vars update everywhere
+  useEffect(() => {
+    document.documentElement.classList.remove('dark', 'light');
+    document.documentElement.classList.add(themeClass);
+  }, [themeClass]);
 
   const toast = toastMessage ? (
-    <div className="fixed bottom-4 right-4 bg-[#182230] border border-[#06B6D4] text-[#F9FAFB] px-3.5 py-2 rounded-lg text-xs flex items-center gap-2 shadow-2xl z-50 animate-in fade-in slide-in-from-bottom-2">
-      <Check className="w-4 h-4 text-[#06B6D4]" />
+    <div className="fixed bottom-4 right-4 bg-cv-card border border-cv-accent text-cv-primary px-3.5 py-2 rounded-lg text-xs flex items-center gap-2 shadow-2xl z-50 animate-in fade-in slide-in-from-bottom-2">
+      <Check className="w-4 h-4 text-cv-accent" />
       <span>{toastMessage}</span>
     </div>
   ) : null;
 
   if (windowLabel === 'popup') {
     return (
-      <div className="w-screen h-screen flex items-center justify-center overflow-hidden bg-[#111827] text-[#F9FAFB] font-sans select-none">
+      <div className={`${themeClass} w-screen h-screen flex items-center justify-center overflow-hidden bg-cv-main text-cv-primary font-sans select-none`}>
         <QuickPopup />
         {toast}
       </div>
@@ -60,7 +77,7 @@ export function App() {
   const dashboardView = (
     <div className="flex-1 flex overflow-hidden">
       <Sidebar />
-      <div className="flex-1 flex flex-col overflow-hidden bg-[#111827]">
+      <div className="flex-1 flex flex-col overflow-hidden bg-cv-main">
         {activeTab === 'overview' && <DashboardOverview />}
         {activeTab === 'all' && <ClipboardHistory />}
         {activeTab === 'pinned' && <ClipboardHistory filterTypeOverride="pinned" />}
@@ -74,11 +91,7 @@ export function App() {
 
   if (windowLabel === 'dashboard') {
     return (
-      <div
-        className={`w-screen h-screen flex flex-col overflow-hidden font-sans select-none transition-colors duration-150 ${
-          isLight ? 'bg-gray-100 text-gray-900' : 'bg-[#111827] text-[#F9FAFB]'
-        }`}
-      >
+      <div className={`${themeClass} w-screen h-screen flex flex-col overflow-hidden font-sans select-none transition-colors duration-150 bg-cv-main text-cv-primary`}>
         <main className="flex-1 overflow-hidden relative flex">{dashboardView}</main>
         {toast}
       </div>
@@ -87,41 +100,23 @@ export function App() {
 
   // Fallback for browser preview outside Tauri runtime
   return (
-    <div
-      className={`w-screen h-screen flex flex-col overflow-hidden font-sans select-none transition-colors duration-150 ${
-        isLight ? 'bg-gray-100 text-gray-900' : 'bg-[#111827] text-[#F9FAFB]'
-      }`}
-    >
-      <header
-        className={`h-10 border-b px-4 flex items-center justify-between z-40 ${
-          isLight ? 'bg-gray-200 border-gray-300' : 'bg-[#1F2937] border-[#374151]'
-        }`}
-      >
+    <div className={`${themeClass} w-screen h-screen flex flex-col overflow-hidden font-sans select-none transition-colors duration-150 bg-cv-main text-cv-primary`}>
+      <header className="h-10 border-b border-cv px-4 flex items-center justify-between z-40 bg-cv-secondary">
         <div className="flex items-center gap-2">
-          <div className="w-2.5 h-2.5 rounded-full bg-[#06B6D4]"></div>
-          <span className="text-xs font-semibold tracking-wide">ClipVault Desktop</span>
-          <span
-            className={`text-[10px] font-mono px-1.5 py-0.5 rounded border ${
-              isLight
-                ? 'bg-white border-gray-300 text-gray-600'
-                : 'bg-[#111827] border-[#374151] text-[#9CA3AF]'
-            }`}
-          >
+          <div className="w-2.5 h-2.5 rounded-full bg-cv-accent" />
+          <span className="text-xs font-semibold tracking-wide text-cv-primary">ClipVault Desktop</span>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded border border-cv bg-cv-inset text-cv-secondary">
             Tauri v2
           </span>
         </div>
 
-        <div
-          className={`flex items-center p-0.5 rounded-lg border ${
-            isLight ? 'bg-gray-300 border-gray-400' : 'bg-[#111827] border-[#374151]'
-          }`}
-        >
+        <div className="flex items-center p-0.5 rounded-lg border border-cv bg-cv-inset">
           <button
             onClick={() => setWindowMode('popup')}
             className={`px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all ${
               windowMode === 'popup'
-                ? 'bg-[#06B6D4] text-[#111827] font-semibold shadow-sm'
-                : 'text-[#9CA3AF] hover:text-[#F9FAFB]'
+                ? 'bg-cv-accent text-cv-on-accent font-semibold shadow-sm'
+                : 'text-cv-secondary hover:text-cv-primary'
             }`}
           >
             <Layers className="w-3.5 h-3.5" />
@@ -131,8 +126,8 @@ export function App() {
             onClick={() => setWindowMode('window')}
             className={`px-3 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition-all ${
               windowMode === 'window'
-                ? 'bg-[#06B6D4] text-[#111827] font-semibold shadow-sm'
-                : 'text-[#9CA3AF] hover:text-[#F9FAFB]'
+                ? 'bg-cv-accent text-cv-on-accent font-semibold shadow-sm'
+                : 'text-cv-secondary hover:text-cv-primary'
             }`}
           >
             <Monitor className="w-3.5 h-3.5" />
@@ -140,14 +135,14 @@ export function App() {
           </button>
         </div>
 
-        <div className="flex items-center gap-2 text-[#9CA3AF]">
-          <button title="Minimize" className="hover:text-[#F9FAFB] p-1">
+        <div className="flex items-center gap-2 text-cv-secondary">
+          <button title="Minimize" className="hover:text-cv-primary p-1">
             <Minimize2 className="w-3.5 h-3.5" />
           </button>
-          <button title="Maximize" className="hover:text-[#F9FAFB] p-1">
+          <button title="Maximize" className="hover:text-cv-primary p-1">
             <Maximize2 className="w-3.5 h-3.5" />
           </button>
-          <button title="Close" className="hover:text-[#EF4444] p-1">
+          <button title="Close" className="hover:text-cv-danger p-1">
             <X className="w-3.5 h-3.5" />
           </button>
         </div>
@@ -155,11 +150,11 @@ export function App() {
 
       <main className="flex-1 overflow-hidden relative flex">
         {windowMode === 'popup' ? (
-          <div className="flex-1 flex flex-col items-center justify-center relative p-6 bg-[radial-gradient(ellipse_at_center,_var(--tw-gradient-stops))] from-[#1F2937]/50 via-[#111827] to-[#0A0F1D]">
-            <div className="absolute top-4 left-6 text-xs text-[#9CA3AF]">
-              <span className="text-[#06B6D4] font-semibold">Simulated Desktop Environment:</span>{' '}
+          <div className="flex-1 flex flex-col items-center justify-center relative p-6 bg-cv-main">
+            <div className="absolute top-4 left-6 text-xs text-cv-secondary">
+              <span className="text-cv-accent font-semibold">Simulated Desktop Environment:</span>{' '}
               Global trigger{' '}
-              <kbd className="px-1.5 py-0.5 rounded bg-[#1F2937] border border-[#374151] text-[#F9FAFB] font-mono">
+              <kbd className="px-1.5 py-0.5 rounded bg-cv-secondary border border-cv text-cv-primary font-mono">
                 {settings.popupShortcut}
               </kbd>
             </div>

@@ -1,42 +1,135 @@
 @import "tailwindcss";
 
+/* ─────────────────────────────────────────────────────────────
+   Design-token CSS custom properties
+   All components use var(--cv-*) instead of raw hex so that
+   switching the .dark / .light class on <html> (or the root div)
+   is the only change needed to flip the entire colour scheme.
+   ───────────────────────────────────────────────────────────── */
+
 @layer base {
-  :root {
-    --cv-bg-main: #111827;
-    --cv-bg-secondary: #1F2937;
-    --cv-bg-card: #182230;
-    --cv-accent: #06B6D4;
-    --cv-text-primary: #F9FAFB;
-    --cv-text-secondary: #9CA3AF;
-    --cv-border: #374151;
-    --cv-danger: #EF4444;
-    --cv-success: #22C55E;
+
+  /* ── Dark theme (default) ── */
+  :root,
+  .dark {
+    --cv-bg-main:        #111827;   /* deepest background                  */
+    --cv-bg-secondary:   #1F2937;   /* sidebar, header, footer strips      */
+    --cv-bg-card:        #182230;   /* card / panel surfaces               */
+    --cv-bg-inset:       #111827;   /* inputs, code blocks inside a card   */
+    --cv-bg-hover:       #1F2937;   /* hover state on nav items            */
+
+    --cv-border:         #374151;   /* default border                      */
+    --cv-border-focus:   #06B6D4;   /* focused / accent border             */
+
+    --cv-text-primary:   #F9FAFB;   /* headings, values                    */
+    --cv-text-secondary: #9CA3AF;   /* labels, descriptions                */
+    --cv-text-muted:     #6B7280;   /* timestamps, counts, metadata        */
+    --cv-text-on-accent: #111827;   /* text sitting on the cyan accent     */
+
+    --cv-accent:         #06B6D4;   /* cyan primary accent                 */
+    --cv-accent-bg:      rgba(6,182,212,0.10);  /* tinted accent bg        */
+    --cv-accent-ring:    rgba(6,182,212,0.30);  /* ring / shadow            */
+
+    --cv-danger:         #EF4444;
+    --cv-danger-bg:      rgba(239,68,68,0.15);
+    --cv-success:        #22C55E;
+    --cv-warn:           #F59E0B;
+
+    --cv-scrollbar-thumb: #374151;
+    --cv-scrollbar-hover: #4B5563;
+
+    color-scheme: dark;
+  }
+
+  /* ── Light theme ── */
+  .light {
+    --cv-bg-main:        #F3F4F6;
+    --cv-bg-secondary:   #E5E7EB;
+    --cv-bg-card:        #FFFFFF;
+    --cv-bg-inset:       #F9FAFB;
+    --cv-bg-hover:       #E5E7EB;
+
+    --cv-border:         #D1D5DB;
+    --cv-border-focus:   #06B6D4;
+
+    --cv-text-primary:   #111827;
+    --cv-text-secondary: #374151;
+    --cv-text-muted:     #6B7280;
+    --cv-text-on-accent: #FFFFFF;
+
+    --cv-accent:         #0891B2;   /* slightly darker cyan for contrast   */
+    --cv-accent-bg:      rgba(8,145,178,0.10);
+    --cv-accent-ring:    rgba(8,145,178,0.30);
+
+    --cv-danger:         #DC2626;
+    --cv-danger-bg:      rgba(220,38,38,0.10);
+    --cv-success:        #16A34A;
+    --cv-warn:           #D97706;
+
+    --cv-scrollbar-thumb: #D1D5DB;
+    --cv-scrollbar-hover: #9CA3AF;
+
+    color-scheme: light;
   }
 }
 
+/* ── Base resets ── */
 body {
   margin: 0;
   padding: 0;
-  background-color: #111827;
-  color: #F9FAFB;
+  background-color: var(--cv-bg-main);
+  color: var(--cv-text-primary);
   font-family: Inter, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   overflow: hidden;
   user-select: none;
   -webkit-user-select: none;
 }
 
-/* Custom scrollbar for desktop feel */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: transparent;
-}
-::-webkit-scrollbar-thumb {
-  background: #374151;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #4B5563;
+/* ── Scrollbar ── */
+::-webkit-scrollbar        { width: 6px; height: 6px; }
+::-webkit-scrollbar-track  { background: transparent; }
+::-webkit-scrollbar-thumb  { background: var(--cv-scrollbar-thumb); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: var(--cv-scrollbar-hover); }
+
+/* ── Tailwind-compatible utility aliases for token values ──
+   These @layer utilities let us write Tailwind-style class names
+   like `bg-cv-main`, `text-cv-primary`, `border-cv` etc.           */
+@layer utilities {
+  .bg-cv-main        { background-color: var(--cv-bg-main); }
+  .bg-cv-secondary   { background-color: var(--cv-bg-secondary); }
+  .bg-cv-card        { background-color: var(--cv-bg-card); }
+  .bg-cv-inset       { background-color: var(--cv-bg-inset); }
+  .bg-cv-hover       { background-color: var(--cv-bg-hover); }
+  .bg-cv-accent      { background-color: var(--cv-accent); }
+  .bg-cv-accent-tint { background-color: var(--cv-accent-bg); }
+  .bg-cv-danger-tint { background-color: var(--cv-danger-bg); }
+
+  .text-cv-primary   { color: var(--cv-text-primary); }
+  .text-cv-secondary { color: var(--cv-text-secondary); }
+  .text-cv-muted     { color: var(--cv-text-muted); }
+  .text-cv-accent    { color: var(--cv-accent); }
+  .text-cv-on-accent { color: var(--cv-text-on-accent); }
+  .text-cv-danger    { color: var(--cv-danger); }
+  .text-cv-success   { color: var(--cv-success); }
+  .text-cv-warn      { color: var(--cv-warn); }
+
+  .border-cv         { border-color: var(--cv-border); }
+  .border-cv-focus   { border-color: var(--cv-border-focus); }
+  .border-cv-accent  { border-color: var(--cv-accent); }
+  .border-cv-danger  { border-color: var(--cv-danger); }
+
+  .ring-cv-accent    { --tw-ring-color: var(--cv-accent-ring); }
+
+  /* Active / selected state: accent-tinted background + accent border */
+  .cv-active {
+    background-color: var(--cv-bg-inset);
+    border-color: var(--cv-accent);
+    color: var(--cv-accent);
+  }
+
+  /* Hover on a nav/sidebar row */
+  .cv-nav-hover:hover {
+    background-color: var(--cv-bg-card);
+    color: var(--cv-text-primary);
+  }
 }

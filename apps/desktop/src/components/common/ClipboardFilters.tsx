@@ -41,14 +41,14 @@ export const ClipboardFilters: React.FC<ClipboardFiltersProps> = ({
             onClick={() => onChange(tab.id)}
             className={`px-2.5 py-1 rounded-md transition-all whitespace-nowrap flex items-center gap-1 ${
               isActive
-                ? 'bg-[#06B6D4] text-[#111827] font-semibold shadow-sm'
-                : 'bg-[#182230] text-[#9CA3AF] hover:bg-[#1F2937] hover:text-[#F9FAFB]'
+                ? 'bg-cv-accent text-cv-on-accent font-semibold shadow-sm'
+                : 'bg-cv-card text-cv-secondary hover:bg-cv-hover hover:text-cv-primary'
             }`}
           >
             {tab.id === 'pinned' && <Pin className="w-3 h-3 fill-current" />}
             <span>{tab.label}</span>
             {count !== undefined && (
-              <span className={`text-[10px] ml-0.5 opacity-80 ${isActive ? 'text-[#111827]' : 'text-[#6B7280]'}`}>
+              <span className={`text-[10px] ml-0.5 opacity-80 ${isActive ? 'text-cv-on-accent' : 'text-cv-muted'}`}>
                 ({count})
               </span>
             )}
@@ -58,4 +58,3 @@ export const ClipboardFilters: React.FC<ClipboardFiltersProps> = ({
     </div>
   );
 };
-

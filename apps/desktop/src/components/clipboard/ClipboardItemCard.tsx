@@ -35,21 +35,21 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
     <div
       onClick={onSelect}
       onDoubleClick={handleCopy}
-      className={`group relative rounded-lg border transition-all cursor-pointer flex gap-3 ${
+      className={`group relative rounded-lg border transition-all cursor-pointer flex gap-3 bg-cv-card ${
         density === 'compact' ? 'p-2.5' : 'p-3.5'
       } ${
         isSelected
-          ? 'bg-[#182230] border-[#06B6D4] shadow-md shadow-[#06B6D4]/5 ring-1 ring-[#06B6D4]/30'
-          : 'bg-[#182230]/70 border-[#374151]/60 hover:bg-[#182230] hover:border-[#374151]'
+          ? 'border-cv-accent shadow-md ring-1 ring-cv-accent'
+          : 'border-cv hover:border-cv-accent'
       }`}
     >
       {/* Icon Badge */}
       <div className="flex-shrink-0 pt-0.5">
         <div className={`w-7 h-7 rounded-md flex items-center justify-center border ${
-          item.type === 'image' ? 'bg-purple-950/40 border-purple-800/50' :
-          item.type === 'files' ? 'bg-emerald-950/40 border-emerald-800/50' :
-          item.type === 'code' ? 'bg-cyan-950/40 border-cyan-800/50' :
-          'bg-[#1F2937] border-[#374151]'
+          item.type === 'image' ? 'bg-purple-500/10 border-purple-500/30' :
+          item.type === 'files' ? 'bg-emerald-500/10 border-emerald-500/30' :
+          item.type === 'code' ? 'bg-cyan-500/10 border-cyan-500/30' :
+          'bg-cv-secondary border-cv'
         }`}>
           <ContentTypeIcon type={item.type} size="sm" />
         </div>
@@ -59,21 +59,21 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
       <div className="flex-1 min-w-0 pr-14">
         <div className="flex items-center gap-1.5 mb-0.5">
           {item.title && (
-            <span className="text-xs font-semibold text-[#F9FAFB] truncate max-w-[200px]">
+            <span className="text-xs font-semibold text-cv-primary truncate max-w-[200px]">
               {item.title}
             </span>
           )}
-          <span className="text-[10px] text-[#9CA3AF] capitalize font-mono">
+          <span className="text-[10px] text-cv-secondary capitalize font-mono">
             {item.type}
           </span>
-          <span className="text-[#6B7280] text-[10px]">•</span>
-          <span className="text-[10px] text-[#9CA3AF]">
+          <span className="text-cv-muted text-[10px]">•</span>
+          <span className="text-[10px] text-cv-secondary">
             {item.relativeTime}
           </span>
           {item.sourceApp && (
             <>
-              <span className="text-[#6B7280] text-[10px]">•</span>
-              <span className="text-[10px] text-[#06B6D4]/80 font-medium">
+              <span className="text-cv-muted text-[10px]">•</span>
+              <span className="text-[10px] text-cv-accent font-medium">
                 {item.sourceApp}
               </span>
             </>
@@ -86,15 +86,15 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
             <img 
               src={item.preview} 
               alt="Thumbnail" 
-              className="w-16 h-10 object-cover rounded border border-[#374151]"
+              className="w-16 h-10 object-cover rounded border border-cv"
             />
-            <div className="text-[11px] text-[#9CA3AF]">
+            <div className="text-[11px] text-cv-secondary">
               <div>{item.dimensions || 'Image'}</div>
-              <div className="text-[10px] text-[#6B7280]">{item.size || '1.4 MB'}</div>
+              <div className="text-[10px] text-cv-muted">{item.size || '1.4 MB'}</div>
             </div>
           </div>
         ) : (
-          <p className="text-xs text-[#9CA3AF] font-mono leading-relaxed line-clamp-2 break-all">
+          <p className="text-xs text-cv-secondary font-mono leading-relaxed line-clamp-2 break-all">
             {item.preview}
           </p>
         )}
@@ -110,8 +110,8 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
           title={item.isPinned ? 'Unpin' : 'Pin'}
           className={`p-1 rounded transition-colors ${
             item.isPinned
-              ? 'text-[#06B6D4] hover:bg-[#06B6D4]/10'
-              : 'text-[#6B7280] hover:text-[#F9FAFB] hover:bg-[#374151]'
+              ? 'text-cv-accent hover:bg-cv-accent-tint'
+              : 'text-cv-muted hover:text-cv-primary hover:bg-cv-hover'
           }`}
         >
           <Pin className={`w-3.5 h-3.5 ${item.isPinned ? 'fill-current' : ''}`} />
@@ -120,7 +120,7 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
         <button
           onClick={handleCopy}
           title="Copy to clipboard"
-          className="p-1 rounded text-[#6B7280] hover:text-[#06B6D4] hover:bg-[#06B6D4]/10 transition-colors opacity-0 group-hover:opacity-100"
+          className="p-1 rounded text-cv-muted hover:text-cv-accent hover:bg-cv-accent-tint transition-colors opacity-0 group-hover:opacity-100"
         >
           <Copy className="w-3.5 h-3.5" />
         </button>
@@ -131,7 +131,7 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
             onDelete(item.id);
           }}
           title="Delete item"
-          className="p-1 rounded text-[#6B7280] hover:text-[#EF4444] hover:bg-[#EF4444]/10 transition-colors opacity-0 group-hover:opacity-100"
+          className="p-1 rounded text-cv-muted hover:text-cv-danger hover:bg-cv-danger-tint transition-colors opacity-0 group-hover:opacity-100"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>
@@ -140,11 +140,10 @@ export const ClipboardItemCard: React.FC<ClipboardItemCardProps> = ({
       {/* Copy Ripple Indicator */}
       {justCopied && (
         <div className="absolute inset-0 bg-[#22C55E]/15 border border-[#22C55E] rounded-lg flex items-center justify-center gap-1.5 backdrop-blur-[1px] animate-in fade-in duration-100">
-          <Check className="w-4 h-4 text-[#22C55E]" />
-          <span className="text-xs font-semibold text-[#22C55E]">Copied to clipboard</span>
+          <Check className="w-4 h-4 text-cv-success" />
+          <span className="text-xs font-semibold text-cv-success">Copied to clipboard</span>
         </div>
       )}
     </div>
   );
 };
-

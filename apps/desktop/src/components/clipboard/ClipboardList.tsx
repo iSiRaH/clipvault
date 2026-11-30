@@ -66,7 +66,7 @@ export const ClipboardList: React.FC<ClipboardListProps> = ({
 
         return (
           <div key={groupName} className="space-y-1.5">
-            <div className="text-[10px] uppercase font-semibold text-[#6B7280] tracking-wider px-2 pt-1">
+            <div className="text-[10px] uppercase font-semibold text-cv-muted tracking-wider px-2 pt-1">
               {groupName} ({groupItems.length})
             </div>
             {groupItems.map((item) => (
@@ -86,4 +86,3 @@ export const ClipboardList: React.FC<ClipboardListProps> = ({
     </div>
   );
 };
-

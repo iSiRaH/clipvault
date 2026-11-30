@@ -68,9 +68,9 @@ export const ClipboardHistory: React.FC<ClipboardHistoryProps> = ({
   return (
     <div className="flex-1 flex overflow-hidden">
       {/* Center 2nd Pane: History List */}
-      <div className="w-[420px] border-r border-[#374151] flex flex-col bg-[#111827]">
+      <div className="w-[420px] border-r border-cv flex flex-col bg-cv-main">
         {/* Search & Sort Controls */}
-        <div className="p-3 border-b border-[#374151] space-y-2.5">
+        <div className="p-3 border-b border-cv space-y-2.5">
           <ClipboardSearch
             value={searchQuery}
             onChange={setSearchQuery}
@@ -85,14 +85,14 @@ export const ClipboardHistory: React.FC<ClipboardHistoryProps> = ({
             />
           )}
 
-          <div className="flex items-center justify-between text-xs text-[#9CA3AF] pt-0.5">
+          <div className="flex items-center justify-between text-xs text-cv-secondary pt-0.5">
             <span>{sorted.length} {sorted.length === 1 ? 'item' : 'items'} found</span>
             <div className="flex items-center gap-1.5">
               <span>Sort:</span>
               <select
                 value={sortOrder}
                 onChange={(e) => setSortOrder(e.target.value as SortOrder)}
-                className="bg-[#1F2937] border border-[#374151] rounded px-2 py-0.5 text-xs text-[#F9FAFB] focus:outline-none cursor-pointer"
+                className="bg-cv-secondary border border-cv rounded px-2 py-0.5 text-xs text-cv-primary focus:outline-none cursor-pointer"
               >
                 <option value="newest">Newest first</option>
                 <option value="oldest">Oldest first</option>

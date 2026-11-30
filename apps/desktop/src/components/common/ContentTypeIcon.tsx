@@ -29,16 +29,15 @@ export const ContentTypeIcon: React.FC<ContentTypeIconProps> = ({
 
   switch (type) {
     case 'image':
-      return <ImageIcon className={`${currentSize} text-purple-400 ${className}`} />;
+      return <ImageIcon className={`${currentSize} text-purple-500 ${className}`} />;
     case 'files':
-      return <FolderArchive className={`${currentSize} text-emerald-400 ${className}`} />;
+      return <FolderArchive className={`${currentSize} text-emerald-500 ${className}`} />;
     case 'code':
-      return <Code2 className={`${currentSize} text-cyan-400 ${className}`} />;
+      return <Code2 className={`${currentSize} text-cv-accent ${className}`} />;
     case 'link':
-      return <Link2 className={`${currentSize} text-blue-400 ${className}`} />;
+      return <Link2 className={`${currentSize} text-blue-500 ${className}`} />;
     case 'text':
     default:
-      return <FileText className={`${currentSize} text-gray-300 ${className}`} />;
+      return <FileText className={`${currentSize} text-cv-secondary ${className}`} />;
   }
 };
-
