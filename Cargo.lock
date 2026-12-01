@@ -799,6 +799,7 @@ version = "0.1.0"
 dependencies = [
  "clipboard-core",
  "clipboard-storage",
+ "gtk",
  "platform-linux",
  "serde",
  "serde_json",

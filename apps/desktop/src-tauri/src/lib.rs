@@ -9,6 +9,43 @@ use tokio::sync::watch;
 
 use platform_linux::DesktopClipboardProvider;
 
+fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
+    let Some(popup) = app.get_webview_window("popup") else {
+        eprintln!("[popup] quick-paste window is unavailable");
+        return;
+    };
+    let activation_token = activation_token.map(str::to_owned);
+    let popup_for_main = popup.clone();
+    if let Err(error) = popup.run_on_main_thread(move || {
+        match popup_for_main.is_visible() {
+            Ok(true) => {
+                if let Err(error) = popup_for_main.hide() {
+                    eprintln!("[popup] failed to hide quick-paste window: {error}");
+                }
+            }
+            Ok(false) => {
+                #[cfg(target_os = "linux")]
+                if let Some(token) = activation_token.as_deref() {
+                    use gtk::prelude::GtkWindowExt;
+                    if let Ok(window) = popup_for_main.gtk_window() {
+                        window.set_startup_id(token);
+                    }
+                }
+                if let Err(error) = popup_for_main.show() {
+                    eprintln!("[popup] failed to show quick-paste window: {error}");
+                    return;
+                }
+                if let Err(error) = popup_for_main.set_focus() {
+                    eprintln!("[popup] failed to focus quick-paste window: {error}");
+                }
+            }
+            Err(error) => eprintln!("[popup] failed to read quick-paste window visibility: {error}"),
+        }
+    }) {
+        eprintln!("[popup] could not schedule quick-paste window update: {error}");
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     println!("[TEST] Hello from Rust!");
@@ -19,17 +56,22 @@ pub fn run() {
             shortcuts::builder()
                 .with_shortcut(shortcuts::DEFAULT_POPUP_SHORTCUT)
                 .expect("failed to register default popup shortcut")
+                .with_shortcut_resolver(|app, shortcuts| {
+                    if let Some(saved) = controllers::saved_popup_shortcut(app) {
+                        if let Ok(shortcut) = std::str::FromStr::from_str(&saved) {
+                            shortcuts.clear();
+                            shortcuts.push(shortcut);
+                        }
+                    }
+                })
                 .with_handler(|app, _shortcut, event| {
                     if event.state == shortcuts::ShortcutState::Pressed {
-                        if let Some(popup) = app.get_webview_window("popup") {
-                            let is_visible = popup.is_visible().unwrap_or(false);
-                            if is_visible {
-                                let _ = popup.hide();
-                            } else {
-                                let _ = popup.show();
-                                let _ = popup.set_focus();
-                            }
-                        }
+                        toggle_popup(app, None);
+                    }
+                })
+                .with_wayland_handler(|app, _shortcut, event, activation_token| {
+                    if event.state == shortcuts::ShortcutState::Pressed {
+                        toggle_popup(app, activation_token);
                     }
                 })
                 .build(),

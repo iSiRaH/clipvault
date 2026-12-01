@@ -5,7 +5,7 @@ use clipboard_core::{ClipboardContent, ClipboardItem};
 use clipboard_storage::{
     ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem,
 };
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use shortcuts::{GlobalShortcutExt, Shortcut};
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
@@ -27,6 +27,42 @@ impl Default for ShortcutState {
             popup_shortcut: RwLock::new(shortcuts::DEFAULT_POPUP_SHORTCUT.to_string()),
         }
     }
+}
+
+#[derive(Deserialize, Serialize)]
+struct ShortcutConfig {
+    popup_shortcut: String,
+}
+
+fn shortcut_config_path<R: tauri::Runtime>(app: &AppHandle<R>) -> Result<std::path::PathBuf, String> {
+    app.path()
+        .app_config_dir()
+        .map(|dir| dir.join("shortcuts.json"))
+        .map_err(|error| format!("could not locate the app settings directory: {error}"))
+}
+
+/// Reads the native shortcut preference. This is intentionally separate from
+/// the webview's local storage so it is available before the Wayland portal
+/// creates its session during startup.
+pub fn saved_popup_shortcut<R: tauri::Runtime>(app: &AppHandle<R>) -> Option<String> {
+    let path = shortcut_config_path(app).ok()?;
+    let contents = std::fs::read_to_string(path).ok()?;
+    let config: ShortcutConfig = serde_json::from_str(&contents).ok()?;
+    Shortcut::from_str(&config.popup_shortcut).ok()?;
+    Some(config.popup_shortcut)
+}
+
+fn save_popup_shortcut<R: tauri::Runtime>(app: &AppHandle<R>, shortcut: &str) -> Result<(), String> {
+    let path = shortcut_config_path(app)?;
+    let parent = path.parent().ok_or_else(|| "invalid app settings path".to_string())?;
+    std::fs::create_dir_all(parent)
+        .map_err(|error| format!("could not create the app settings directory: {error}"))?;
+    let contents = serde_json::to_string(&ShortcutConfig {
+        popup_shortcut: shortcut.to_string(),
+    })
+    .map_err(|error| format!("could not serialize shortcut settings: {error}"))?;
+    std::fs::write(path, contents)
+        .map_err(|error| format!("could not save shortcut settings: {error}"))
 }
 
 impl AppState {
@@ -321,10 +357,15 @@ pub fn set_popup_shortcut(
     shortcut: String,
 ) -> Result<String, String> {
     if !shortcuts::supports_runtime_shortcut_updates() {
-        return Err(
-            "Changing global shortcuts while ClipVault is running is not supported by this Wayland desktop."
-                .into(),
-        );
+        let shortcut = shortcut.trim().to_string();
+        Shortcut::from_str(&shortcut)
+            .map_err(|_| "Use a key combination such as Control+Shift+V.".to_string())?;
+        save_popup_shortcut(&app, &shortcut)?;
+        *state
+            .popup_shortcut
+            .write()
+            .expect("popup shortcut lock poisoned") = shortcut.clone();
+        return Ok(shortcut);
     }
 
     let shortcut = shortcut.trim().to_string();

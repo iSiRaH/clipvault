@@ -39,6 +39,9 @@ pub fn supports_runtime_shortcut_updates() -> bool {
 }
 
 type HandlerFn<R> = dyn Fn(&AppHandle<R>, &Shortcut, ShortcutEvent) + Send + Sync + 'static;
+type WaylandHandlerFn<R> =
+    dyn Fn(&AppHandle<R>, &Shortcut, ShortcutEvent, Option<&str>) + Send + Sync + 'static;
+type ShortcutResolver<R> = dyn Fn(&AppHandle<R>, &mut Vec<Shortcut>) + Send + Sync + 'static;
 
 /// Types that can be converted into a [`Shortcut`].
 pub trait IntoShortcut {
@@ -67,6 +70,8 @@ impl IntoShortcut for String {
 pub struct Builder<R: Runtime> {
     shortcuts: Vec<Shortcut>,
     handler: Option<Arc<HandlerFn<R>>>,
+    wayland_handler: Option<Arc<WaylandHandlerFn<R>>>,
+    shortcut_resolver: Option<Arc<ShortcutResolver<R>>>,
 }
 
 impl<R: Runtime> Default for Builder<R> {
@@ -74,6 +79,8 @@ impl<R: Runtime> Default for Builder<R> {
         Self {
             shortcuts: Vec::new(),
             handler: None,
+            wayland_handler: None,
+            shortcut_resolver: None,
         }
     }
 }
@@ -111,6 +118,30 @@ impl<R: Runtime> Builder<R> {
         self
     }
 
+    /// Specifies a handler for Wayland shortcut activations.
+    ///
+    /// The optional activation token must be used by Wayland clients when
+    /// asking the compositor to focus a window opened by a global shortcut.
+    pub fn with_wayland_handler<F>(mut self, handler: F) -> Self
+    where
+        F: Fn(&AppHandle<R>, &Shortcut, ShortcutEvent, Option<&str>) + Send + Sync + 'static,
+    {
+        self.wayland_handler = Some(Arc::new(handler));
+        self
+    }
+
+    /// Resolves shortcuts when the plugin starts.
+    ///
+    /// This is useful on Wayland, where the portal accepts bindings only when
+    /// its session is created and they cannot be replaced later at runtime.
+    pub fn with_shortcut_resolver<F>(mut self, resolver: F) -> Self
+    where
+        F: Fn(&AppHandle<R>, &mut Vec<Shortcut>) + Send + Sync + 'static,
+    {
+        self.shortcut_resolver = Some(Arc::new(resolver));
+        self
+    }
+
     /// Builds the Tauri plugin, using XDG Desktop Portal on Wayland and
     /// `tauri-plugin-global-shortcut` on X11, macOS, and Windows.
     pub fn build(self) -> TauriPlugin<R> {
@@ -118,13 +149,21 @@ impl<R: Runtime> Builder<R> {
         if wayland::is_wayland() {
             let shortcuts = self.shortcuts;
             let handler = self.handler;
+            let wayland_handler = self.wayland_handler;
+            let shortcut_resolver = self.shortcut_resolver;
             return tauri::plugin::Builder::<R>::new("global-shortcut")
                 .setup(move |app, _api| {
                     let handle = app.clone();
                     let shortcuts = shortcuts.clone();
                     let handler = handler.clone();
+                    let wayland_handler = wayland_handler.clone();
+                    let shortcut_resolver = shortcut_resolver.clone();
                     tauri::async_runtime::spawn(async move {
-                        wayland::run_wayland_shortcuts(handle, shortcuts, handler).await;
+                        let mut shortcuts = shortcuts;
+                        if let Some(resolver) = shortcut_resolver {
+                            resolver(&handle, &mut shortcuts);
+                        }
+                        wayland::run_wayland_shortcuts(handle, shortcuts, handler, wayland_handler).await;
                     });
                     Ok(())
                 })

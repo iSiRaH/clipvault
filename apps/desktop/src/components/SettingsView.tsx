@@ -182,7 +182,7 @@ export const SettingsView: React.FC = () => {
                     {isSavingShortcut ? 'Saving…' : 'Save'}
                   </button>
                 </div>
-                <p className="text-[10px] text-cv-muted">Click the field and press a combination, or enter one such as <span className="font-mono">Control+Shift+V</span>. On Windows, avoid <span className="font-mono">Super+V</span> because it is used by Clipboard History.</p>
+                <p className="text-[10px] text-cv-muted">Click the field and press a combination, or enter one such as <span className="font-mono">Control+Shift+V</span>. On Fedora and other Wayland desktops, restart ClipVault after saving for the new shortcut to take effect. On Windows, avoid <span className="font-mono">Super+V</span> because it is used by Clipboard History.</p>
                 {shortcutError && <p className="text-[11px] text-red-400">{shortcutError}</p>}
               </div>
             </div>
