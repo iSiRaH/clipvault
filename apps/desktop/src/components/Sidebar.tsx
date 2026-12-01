@@ -1,6 +1,7 @@
 import React from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { NavTab } from '../types';
+import appIcon from '../assets/icon.png';
 import { 
   LayoutDashboard, 
   History, 
@@ -9,7 +10,6 @@ import {
   Image as ImageIcon, 
   FolderArchive, 
   Settings, 
-  Sparkles,
   ShieldCheck
 } from 'lucide-react';
 
@@ -39,7 +39,7 @@ export const Sidebar: React.FC = () => {
         {/* Brand Header */}
         <div className="h-14 flex items-center px-4 gap-2.5 border-b border-cv">
           <div className="w-7 h-7 rounded-lg bg-cv-accent-tint border border-cv-accent flex items-center justify-center text-cv-accent">
-            <Sparkles className="w-4 h-4" />
+            <img className="w-5 h-5 object-contain" src={appIcon} alt="ClipVault" />
           </div>
           <div>
             <div className="font-semibold text-sm tracking-wide text-cv-primary leading-none">ClipVault</div>

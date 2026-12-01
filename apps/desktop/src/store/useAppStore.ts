@@ -18,6 +18,7 @@ import {
   pruneOldItems,
   setClipboardItemPinned,
   setDuplicatePolicy,
+  setPopupShortcut as registerPopupShortcut,
 } from '../api/clipboard';
 
 const SETTINGS_STORAGE_KEY = 'clipvault.settings';
@@ -26,7 +27,10 @@ const DEFAULT_SETTINGS: SettingsState = {
   autostart: true,
   minimizeToTray: true,
   launchBehavior: 'popup',
-  popupShortcut: 'Super + V',
+  popupShortcut:
+    typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+      ? 'Control+Shift+V'
+      : 'Super+V',
   searchShortcut: 'Super + Shift + V',
   clearShortcut: 'Super + Alt + X',
   maxHistorySize: 1000,
@@ -38,6 +42,15 @@ const DEFAULT_SETTINGS: SettingsState = {
   theme: 'dark',
   density: 'compact',
 };
+
+function normalizeShortcut(value: unknown, fallback: string): string {
+  if (typeof value !== 'string' || !value.trim()) return fallback;
+  return value
+    .trim()
+    .replace(/\s*\+\s*/g, '+')
+    .replace(/^Ctrl\+/i, 'Control+')
+    .replace(/^Win\+/i, 'Super+');
+}
 
 function loadPersistedSettings(): SettingsState {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
@@ -53,7 +66,13 @@ function loadPersistedSettings(): SettingsState {
       parsed.density === 'compact' || parsed.density === 'comfortable'
         ? parsed.density
         : DEFAULT_SETTINGS.density;
-    return { ...DEFAULT_SETTINGS, ...parsed, theme, density };
+    return {
+      ...DEFAULT_SETTINGS,
+      ...parsed,
+      popupShortcut: normalizeShortcut(parsed.popupShortcut, DEFAULT_SETTINGS.popupShortcut),
+      theme,
+      density,
+    };
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -104,6 +123,7 @@ interface AppStore {
   // Settings State
   settings: SettingsState;
   updateSettings: (updates: Partial<SettingsState>) => void;
+  setPopupShortcut: (shortcut: string, silent?: boolean) => Promise<void>;
 
   // Backend sync status
   isBackendConnected: boolean;
@@ -271,6 +291,15 @@ export const useAppStore = create<AppStore>((set, get) => ({
     }
 
     get().showToast('Settings saved');
+  },
+
+  setPopupShortcut: async (shortcut, silent = false) => {
+    const registeredShortcut = await registerPopupShortcut(shortcut);
+    set((state) => ({
+      settings: { ...state.settings, popupShortcut: registeredShortcut },
+    }));
+    persistSettings(get().settings);
+    if (!silent) get().showToast('Shortcut saved');
   },
 
   isBackendConnected: false,

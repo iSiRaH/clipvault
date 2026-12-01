@@ -1,8 +1,12 @@
+use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
 use clipboard_core::{ClipboardContent, ClipboardItem};
-use clipboard_storage::{ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem};
+use clipboard_storage::{
+    ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem,
+};
 use serde::Deserialize;
+use shortcuts::{GlobalShortcutExt, Shortcut};
 use tauri::{AppHandle, Emitter, Manager, State};
 use uuid::Uuid;
 
@@ -10,6 +14,19 @@ use uuid::Uuid;
 pub struct AppState {
     pub storage: Arc<ClipboardStorage>,
     pub duplicate_policy: Arc<RwLock<DuplicatePolicy>>,
+}
+
+/// Tracks the shortcut currently registered with the operating system.
+pub struct ShortcutState {
+    popup_shortcut: RwLock<String>,
+}
+
+impl Default for ShortcutState {
+    fn default() -> Self {
+        Self {
+            popup_shortcut: RwLock::new(shortcuts::DEFAULT_POPUP_SHORTCUT.to_string()),
+        }
+    }
 }
 
 impl AppState {
@@ -192,10 +209,7 @@ pub fn delete_clipboard_item(
     id: String,
 ) -> Result<bool, String> {
     let uuid = parse_uuid(&id)?;
-    let deleted = state
-        .storage
-        .delete_item(uuid)
-        .map_err(|e| e.to_string())?;
+    let deleted = state.storage.delete_item(uuid).map_err(|e| e.to_string())?;
     if deleted {
         notify_changed(&app);
     }
@@ -296,6 +310,52 @@ pub fn set_duplicate_policy(
     Ok(())
 }
 
+/// Replaces the global shortcut used to open the quick clipboard popup.
+///
+/// The registration is attempted before the previous shortcut is removed, so
+/// an unavailable system shortcut cannot leave the user without a hotkey.
+#[tauri::command]
+pub fn set_popup_shortcut(
+    app: AppHandle,
+    state: State<'_, ShortcutState>,
+    shortcut: String,
+) -> Result<String, String> {
+    if !shortcuts::supports_runtime_shortcut_updates() {
+        return Err(
+            "Changing global shortcuts while ClipVault is running is not supported by this Wayland desktop."
+                .into(),
+        );
+    }
+
+    let shortcut = shortcut.trim().to_string();
+    let next = Shortcut::from_str(&shortcut)
+        .map_err(|_| "Use a key combination such as Control+Shift+V.".to_string())?;
+    let mut current = state
+        .popup_shortcut
+        .write()
+        .expect("popup shortcut lock poisoned");
+
+    let previous = Shortcut::from_str(&*current)
+        .map_err(|error| format!("saved shortcut is invalid: {error}"))?;
+    if next == previous {
+        *current = shortcut.clone();
+        return Ok(shortcut);
+    }
+    let shortcuts = app.global_shortcut();
+
+    shortcuts
+        .register(next)
+        .map_err(|error| format!("That shortcut is unavailable: {error}"))?;
+
+    if let Err(error) = shortcuts.unregister(previous) {
+        let _ = shortcuts.unregister(next);
+        return Err(format!("Could not replace the current shortcut: {error}"));
+    }
+
+    *current = shortcut.clone();
+    Ok(shortcut)
+}
+
 /// Shows and focuses the dashboard window, optionally navigating to a tab, and hides the popup.
 #[tauri::command]
 pub fn open_dashboard_window(app: AppHandle, tab: Option<String>) -> Result<(), String> {
@@ -354,4 +414,3 @@ mod tests {
         assert!(!persist_captured_item(&storage, &mut ignored, DuplicatePolicy::Ignore).unwrap());
     }
 }
-

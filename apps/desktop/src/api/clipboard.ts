@@ -262,6 +262,10 @@ export async function hidePopupWindow(): Promise<void> {
   return invoke<void>('hide_popup_window');
 }
 
+export async function setPopupShortcut(shortcut: string): Promise<string> {
+  return invoke<string>('set_popup_shortcut', { shortcut });
+}
+
 export interface DashboardStats {
   /** Total clipboard items in the database. */
   total_count: number;

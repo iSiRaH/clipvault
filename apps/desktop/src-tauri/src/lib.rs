@@ -14,10 +14,11 @@ pub fn run() {
     println!("[TEST] Hello from Rust!");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
+        .manage(controllers::ShortcutState::default())
         .plugin(
             shortcuts::builder()
-                .with_shortcut(shortcuts::SHORTCUT_SUPER_V)
-                .expect("failed to register Super+V shortcut")
+                .with_shortcut(shortcuts::DEFAULT_POPUP_SHORTCUT)
+                .expect("failed to register default popup shortcut")
                 .with_handler(|app, _shortcut, event| {
                     if event.state == shortcuts::ShortcutState::Pressed {
                         if let Some(popup) = app.get_webview_window("popup") {
@@ -47,6 +48,7 @@ pub fn run() {
             controllers::enforce_history_limit,
             controllers::prune_old_items,
             controllers::set_duplicate_policy,
+            controllers::set_popup_shortcut,
             controllers::open_dashboard_window,
             controllers::hide_popup_window,
             controllers::get_dashboard_stats,

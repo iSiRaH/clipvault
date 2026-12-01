@@ -4,14 +4,39 @@ mod wayland;
 use std::str::FromStr;
 use std::sync::Arc;
 
-use tauri::{plugin::TauriPlugin, AppHandle, Runtime};
+use tauri::{AppHandle, Runtime, plugin::TauriPlugin};
 pub use tauri_plugin_global_shortcut::{
     Code, Error, GlobalShortcut, GlobalShortcutExt, Modifiers, Shortcut, ShortcutEvent,
     ShortcutState,
 };
 
-/// Key combination for Super + V.
-pub const SHORTCUT_SUPER_V: &str = "Super+V";
+/// Default key combination for opening ClipVault's quick popup.
+///
+/// Windows reserves `Super+V` for its built-in clipboard history, so use a
+/// non-reserved shortcut there. Users can change this from ClipVault settings.
+#[cfg(target_os = "windows")]
+pub const DEFAULT_POPUP_SHORTCUT: &str = "Control+Shift+V";
+
+/// Default key combination for opening ClipVault's quick popup.
+#[cfg(not(target_os = "windows"))]
+pub const DEFAULT_POPUP_SHORTCUT: &str = "Super+V";
+
+/// Returns whether shortcuts can be changed without restarting the app.
+///
+/// The XDG portal used on Wayland binds shortcuts for the lifetime of its
+/// session, while the native global shortcut backend used by Windows and X11
+/// supports registering and unregistering shortcuts at runtime.
+pub fn supports_runtime_shortcut_updates() -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        !wayland::is_wayland()
+    }
+
+    #[cfg(not(target_os = "linux"))]
+    {
+        true
+    }
+}
 
 type HandlerFn<R> = dyn Fn(&AppHandle<R>, &Shortcut, ShortcutEvent) + Send + Sync + 'static;
 
@@ -136,11 +161,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_super_v_shortcut_parsing() {
-        let shortcut = Shortcut::from_str(SHORTCUT_SUPER_V);
+    fn test_default_shortcut_parsing() {
+        let shortcut = Shortcut::from_str(DEFAULT_POPUP_SHORTCUT);
         assert!(shortcut.is_ok(), "Super+V should parse successfully");
         let sc = shortcut.unwrap();
-        assert_eq!(sc.mods, Modifiers::SUPER);
         assert_eq!(sc.key, Code::KeyV);
     }
 }
