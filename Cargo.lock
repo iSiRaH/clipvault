@@ -2817,6 +2817,7 @@ dependencies = [
  "arboard",
  "async-trait",
  "clipboard-core",
+ "image",
  "tokio",
 ]
 
