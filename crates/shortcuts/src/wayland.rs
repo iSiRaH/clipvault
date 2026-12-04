@@ -10,6 +10,8 @@ use zbus::zvariant::{ObjectPath, OwnedObjectPath, OwnedValue, Str, Value};
 use zbus::{Connection, Proxy};
 
 pub type HandlerFn<R> = dyn Fn(&AppHandle<R>, &Shortcut, ShortcutEvent) + Send + Sync + 'static;
+pub type ActivationHandlerFn<R> =
+    dyn Fn(&AppHandle<R>, &Shortcut, ShortcutEvent, Option<&str>) + Send + Sync + 'static;
 
 const PORTAL_BUS_NAME: &str = "org.freedesktop.portal.Desktop";
 const PORTAL_OBJECT_PATH: &str = "/org/freedesktop/portal/desktop";
@@ -187,12 +189,13 @@ pub async fn run_wayland_shortcuts<R: Runtime>(
     app: AppHandle<R>,
     shortcuts: Vec<Shortcut>,
     handler: Option<Arc<HandlerFn<R>>>,
+    activation_handler: Option<Arc<ActivationHandlerFn<R>>>,
 ) {
     if shortcuts.is_empty() {
         return;
     }
 
-    if let Err(err) = run_wayland_shortcuts_inner(app, shortcuts, handler).await {
+    if let Err(err) = run_wayland_shortcuts_inner(app, shortcuts, handler, activation_handler).await {
         eprintln!("[shortcuts] Wayland GlobalShortcuts error: {err}");
     }
 }
@@ -201,6 +204,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
     app: AppHandle<R>,
     shortcuts: Vec<Shortcut>,
     handler: Option<Arc<HandlerFn<R>>>,
+    activation_handler: Option<Arc<ActivationHandlerFn<R>>>,
 ) -> Result<(), String> {
     let conn = Connection::session()
         .await
@@ -310,7 +314,19 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         .await
         .map_err(|e| format!("BindShortcuts call failed: {e}"))?;
 
-    wait_for_portal_response(&mut bind_stream).await?;
+    let bind_results = wait_for_portal_response(&mut bind_stream).await?;
+    let bound: Vec<(String, HashMap<String, OwnedValue>)> = bind_results
+        .get("shortcuts")
+        .ok_or_else(|| "portal BindShortcuts response did not include bound shortcuts".to_string())?
+        .try_clone()
+        .map_err(|e| format!("could not read bound shortcuts: {e}"))?
+        .try_into()
+        .map_err(|e| format!("invalid bound shortcuts response: {e}"))?;
+    let bound_ids: std::collections::HashSet<_> = bound.into_iter().map(|(id, _)| id).collect();
+    shortcut_map.retain(|id, _| bound_ids.contains(id));
+    if shortcut_map.is_empty() {
+        return Err("the desktop portal did not grant the requested shortcut; choose another shortcut in the portal dialog".to_string());
+    }
 
     // 4. Listen for Activated / Deactivated signals
     loop {
@@ -334,7 +350,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
             break;
         };
 
-        let Ok((sig_session, shortcut_id, _timestamp, _opts)) =
+        let Ok((sig_session, shortcut_id, _timestamp, options)) =
             msg.body()
                 .deserialize::<(OwnedObjectPath, String, u64, HashMap<String, OwnedValue>)>()
         else {
@@ -346,11 +362,17 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         }
 
         if let Some(shortcut) = shortcut_map.get(&shortcut_id) {
-            if let Some(ref cb) = handler {
-                let event = ShortcutEvent {
-                    id: shortcut.id(),
-                    state,
-                };
+            let event = ShortcutEvent {
+                id: shortcut.id(),
+                state,
+            };
+            let activation_token = options
+                .get("activation_token")
+                .and_then(|value| value.downcast_ref::<Str>().ok())
+                .map(|value| value.to_string());
+            if let Some(ref cb) = activation_handler {
+                cb(&app, shortcut, event, activation_token.as_deref());
+            } else if let Some(ref cb) = handler {
                 cb(&app, shortcut, event);
             }
         }

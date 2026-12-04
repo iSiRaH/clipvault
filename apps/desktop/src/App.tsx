@@ -44,11 +44,18 @@ export function App() {
     toastMessage,
     settings,
     initBackendListener,
+    setPopupShortcut,
   } = useAppStore();
 
   useEffect(() => {
     initBackendListener();
   }, [initBackendListener]);
+
+  useEffect(() => {
+    setPopupShortcut(settings.popupShortcut, true).catch(() => {
+      // The Settings view presents registration errors when the user changes it.
+    });
+  }, [setPopupShortcut]);
 
   const windowLabel = useMemo(() => getWindowLabel(), []);
   const [systemTheme, setSystemTheme] = useState<'dark' | 'light'>(() => getSystemThemeClass());

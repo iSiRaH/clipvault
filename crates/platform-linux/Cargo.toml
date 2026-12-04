@@ -7,4 +7,5 @@ edition = "2024"
 arboard = "3.6"
 async-trait = "0.1"
 clipboard-core = { path = "../clipboard-core" }
+image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1", features = ["rt", "sync"] }

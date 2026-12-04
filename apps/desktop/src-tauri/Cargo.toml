@@ -29,5 +29,8 @@ shortcuts = { path = "../../../crates/shortcuts"}
 tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+gtk = "0.18"
+
 
 

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useAppStore } from '../store/useAppStore';
 import { ConfirmationDialog } from './common/ConfirmationDialog';
 import { 
@@ -13,9 +13,49 @@ import {
 } from 'lucide-react';
 
 export const SettingsView: React.FC = () => {
-  const { settings, updateSettings, clearHistory } = useAppStore();
+  const { settings, updateSettings, setPopupShortcut, clearHistory } = useAppStore();
   const [activeSection, setActiveSection] = useState<'general' | 'shortcuts' | 'clipboard' | 'privacy' | 'storage' | 'appearance' | 'about'>('general');
   const [showPurgeConfirm, setShowPurgeConfirm] = useState(false);
+  const [shortcutDraft, setShortcutDraft] = useState(settings.popupShortcut);
+  const [shortcutError, setShortcutError] = useState<string | null>(null);
+  const [isSavingShortcut, setIsSavingShortcut] = useState(false);
+
+  useEffect(() => {
+    setShortcutDraft(settings.popupShortcut);
+  }, [settings.popupShortcut]);
+
+  const recordShortcut = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    event.preventDefault();
+    const key = event.key;
+    if (['Control', 'Alt', 'Shift', 'Meta'].includes(key)) return;
+
+    const modifiers = [
+      event.ctrlKey && 'Control',
+      event.altKey && 'Alt',
+      event.shiftKey && 'Shift',
+      event.metaKey && 'Super',
+    ].filter(Boolean);
+    if (modifiers.length === 0) {
+      setShortcutError('Include Control, Alt, Shift, or Super in the shortcut.');
+      return;
+    }
+
+    const normalizedKey = key.length === 1 ? key.toUpperCase() : key;
+    setShortcutDraft([...modifiers, normalizedKey].join('+'));
+    setShortcutError(null);
+  };
+
+  const saveShortcut = async () => {
+    setIsSavingShortcut(true);
+    setShortcutError(null);
+    try {
+      await setPopupShortcut(shortcutDraft);
+    } catch (error) {
+      setShortcutError(error instanceof Error ? error.message : 'Could not register that shortcut.');
+    } finally {
+      setIsSavingShortcut(false);
+    }
+  };
 
   return (
     <div className="flex-1 flex overflow-hidden bg-cv-main select-none">
@@ -113,38 +153,37 @@ export const SettingsView: React.FC = () => {
           <div className="space-y-4">
             <div>
               <h2 className="text-base font-bold text-cv-primary">Keyboard Shortcuts</h2>
-              <p className="text-xs text-cv-secondary">Configurable global hotkeys registered with the desktop environment.</p>
+              <p className="text-xs text-cv-secondary">Choose the global shortcut that opens your clipboard popup.</p>
             </div>
 
             <div className="bg-cv-card border border-cv rounded-xl p-4 space-y-3">
-              <div className="flex items-center justify-between py-2 border-b border-cv">
+              <div className="space-y-3">
                 <div>
                   <div className="text-xs font-semibold text-cv-primary">Open Quick Clipboard Popup</div>
                   <div className="text-[11px] text-cv-secondary">Summons the floating history search list</div>
                 </div>
-                <kbd className="px-2.5 py-1 rounded bg-cv-inset border border-cv-accent text-cv-accent font-mono text-xs shadow-sm">
-                  {settings.popupShortcut}
-                </kbd>
-              </div>
-
-              <div className="flex items-center justify-between py-2 border-b border-cv">
-                <div>
-                  <div className="text-xs font-semibold text-cv-primary">Search Clipboard History</div>
-                  <div className="text-[11px] text-cv-secondary">Opens quick popup directly in search mode</div>
+                <div className="flex items-center gap-2">
+                  <input
+                    value={shortcutDraft}
+                    onChange={(event) => {
+                      setShortcutDraft(event.target.value);
+                      setShortcutError(null);
+                    }}
+                    onKeyDown={recordShortcut}
+                    aria-label="Quick popup shortcut"
+                    spellCheck={false}
+                    className="min-w-0 flex-1 bg-cv-inset border border-cv-accent rounded-lg px-2.5 py-2 text-xs text-cv-primary font-mono focus:outline-none"
+                  />
+                  <button
+                    onClick={saveShortcut}
+                    disabled={isSavingShortcut || shortcutDraft === settings.popupShortcut}
+                    className="px-3 py-2 rounded-lg bg-cv-accent text-xs font-semibold text-white disabled:opacity-50"
+                  >
+                    {isSavingShortcut ? 'Saving…' : 'Save'}
+                  </button>
                 </div>
-                <kbd className="px-2.5 py-1 rounded bg-cv-inset border border-cv text-cv-primary font-mono text-xs">
-                  {settings.searchShortcut}
-                </kbd>
-              </div>
-
-              <div className="flex items-center justify-between py-2">
-                <div>
-                  <div className="text-xs font-semibold text-cv-primary">Clear Clipboard History</div>
-                  <div className="text-[11px] text-cv-secondary">Direct shortcut to trigger history purge</div>
-                </div>
-                <kbd className="px-2.5 py-1 rounded bg-cv-inset border border-cv text-cv-primary font-mono text-xs">
-                  {settings.clearShortcut}
-                </kbd>
+                <p className="text-[10px] text-cv-muted">Click the field and press a combination, or enter one such as <span className="font-mono">Control+Shift+V</span>. On Fedora and other Wayland desktops, restart ClipVault after saving for the new shortcut to take effect. On Windows, avoid <span className="font-mono">Super+V</span> because it is used by Clipboard History.</p>
+                {shortcutError && <p className="text-[11px] text-red-400">{shortcutError}</p>}
               </div>
             </div>
           </div>
