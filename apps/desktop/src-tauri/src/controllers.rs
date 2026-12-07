@@ -414,6 +414,26 @@ pub fn open_dashboard_window(app: AppHandle, tab: Option<String>) -> Result<(), 
     Ok(())
 }
 
+/// Shows and focuses the quick-paste popup window.
+#[tauri::command]
+pub fn open_popup_window(app: AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window("popup") {
+        let popup_for_main = popup.clone();
+        popup
+            .run_on_main_thread(move || {
+                if let Err(error) = popup_for_main.show() {
+                    eprintln!("[popup] failed to show quick-paste window: {error}");
+                    return;
+                }
+                if let Err(error) = popup_for_main.set_focus() {
+                    eprintln!("[popup] failed to focus quick-paste window: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 /// Hides the quick-paste popup window.
 #[tauri::command]
 pub fn hide_popup_window(app: AppHandle) -> Result<(), String> {

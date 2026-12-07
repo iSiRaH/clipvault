@@ -92,9 +92,21 @@ pub fn run() {
             controllers::set_duplicate_policy,
             controllers::set_popup_shortcut,
             controllers::open_dashboard_window,
+            controllers::open_popup_window,
             controllers::hide_popup_window,
             controllers::get_dashboard_stats,
         ])
+        .on_window_event(|window, event| {
+            if window.label() == "popup" {
+                if let tauri::WindowEvent::Focused(false) = event {
+                    if window.is_visible().unwrap_or(false) {
+                        if let Err(error) = window.hide() {
+                            eprintln!("[popup] failed to hide quick-paste window on blur: {error}");
+                        }
+                    }
+                }
+            }
+        })
         .setup(|app| {
             let db_path = app.path().app_data_dir()?.join("clipvault.db");
             let storage = Arc::new(ClipboardStorage::open(&db_path)?);
