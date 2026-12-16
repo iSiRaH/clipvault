@@ -401,12 +401,25 @@ pub fn set_popup_shortcut(
 #[tauri::command]
 pub fn open_dashboard_window(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     if let Some(popup) = app.get_webview_window("popup") {
-        let _ = popup.hide();
+        let popup_for_main = popup.clone();
+        let _ = popup.run_on_main_thread(move || {
+            let _ = popup_for_main.hide();
+        });
     }
     if let Some(dashboard) = app.get_webview_window("dashboard") {
-        let _ = dashboard.unminimize();
-        dashboard.show().map_err(|e| e.to_string())?;
-        dashboard.set_focus().map_err(|e| e.to_string())?;
+        let dashboard_for_main = dashboard.clone();
+        dashboard
+            .run_on_main_thread(move || {
+                let _ = dashboard_for_main.unminimize();
+                if let Err(error) = dashboard_for_main.show() {
+                    eprintln!("[dashboard] failed to show dashboard window: {error}");
+                    return;
+                }
+                if let Err(error) = dashboard_for_main.set_focus() {
+                    eprintln!("[dashboard] failed to focus dashboard window: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
     }
     if let Some(target_tab) = tab {
         let _ = app.emit("app://navigate", target_tab);

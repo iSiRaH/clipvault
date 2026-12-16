@@ -1,4 +1,5 @@
 mod controllers;
+mod single_instance;
 
 use clipboard_storage::ClipboardStorage;
 use controllers::{AppState, persist_captured_item};
@@ -48,6 +49,11 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let instance_guard = match single_instance::acquire() {
+        single_instance::InstanceLock::Primary(guard) => guard,
+        single_instance::InstanceLock::Secondary => return,
+    };
+
     println!("[TEST] Hello from Rust!");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -97,17 +103,44 @@ pub fn run() {
             controllers::get_dashboard_stats,
         ])
         .on_window_event(|window, event| {
-            if window.label() == "popup" {
-                if let tauri::WindowEvent::Focused(false) = event {
-                    if window.is_visible().unwrap_or(false) {
+            match window.label() {
+                "popup" => match event {
+                    tauri::WindowEvent::Focused(false) => {
+                        if window.is_visible().unwrap_or(false) {
+                            if let Err(error) = window.hide() {
+                                eprintln!(
+                                    "[popup] failed to hide quick-paste window on blur: {error}"
+                                );
+                            }
+                        }
+                    }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
                         if let Err(error) = window.hide() {
-                            eprintln!("[popup] failed to hide quick-paste window on blur: {error}");
+                            eprintln!(
+                                "[popup] failed to hide quick-paste window on close: {error}"
+                            );
+                        }
+                    }
+                    _ => {}
+                },
+                "dashboard" => {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Err(error) = window.hide() {
+                            eprintln!(
+                                "[dashboard] failed to hide dashboard window on close: {error}"
+                            );
                         }
                     }
                 }
+                _ => {}
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
+            if let Some(guard) = instance_guard {
+                guard.spawn_listener(app.handle().clone());
+            }
             let db_path = app.path().app_data_dir()?.join("clipvault.db");
             let storage = Arc::new(ClipboardStorage::open(&db_path)?);
             let state = AppState::new(Arc::clone(&storage));
