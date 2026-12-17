@@ -1,7 +1,7 @@
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-use clipboard_core::{ClipboardContent, ClipboardItem};
+use clipboard_core::{ClipboardContent, ClipboardItem, ClipboardProvider};
 use clipboard_storage::{
     ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem,
 };
@@ -13,6 +13,7 @@ use uuid::Uuid;
 /// Shared application state exposed to Tauri commands and background tasks.
 pub struct AppState {
     pub storage: Arc<ClipboardStorage>,
+    pub provider: Arc<dyn ClipboardProvider>,
     pub duplicate_policy: Arc<RwLock<DuplicatePolicy>>,
 }
 
@@ -66,9 +67,10 @@ fn save_popup_shortcut<R: tauri::Runtime>(app: &AppHandle<R>, shortcut: &str) ->
 }
 
 impl AppState {
-    pub fn new(storage: Arc<ClipboardStorage>) -> Self {
+    pub fn new(storage: Arc<ClipboardStorage>, provider: Arc<dyn ClipboardProvider>) -> Self {
         Self {
             storage,
+            provider,
             duplicate_policy: Arc::new(RwLock::new(DuplicatePolicy::Bump)),
         }
     }
@@ -454,6 +456,26 @@ pub fn hide_popup_window(app: AppHandle) -> Result<(), String> {
         popup.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Writes a stored clipboard item back to the OS clipboard via the native provider.
+#[tauri::command]
+pub async fn write_clipboard_item(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let uuid = parse_uuid(&id)?;
+    let stored = state
+        .storage
+        .get_item(uuid)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("clipboard item '{id}' not found"))?;
+
+    state
+        .provider
+        .write_content(&stored.item.content)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Returns aggregate statistics for the dashboard overview.

@@ -266,6 +266,10 @@ export async function hidePopupWindow(): Promise<void> {
   return invoke<void>('hide_popup_window');
 }
 
+export async function writeClipboardItem(id: string): Promise<void> {
+  return invoke<void>('write_clipboard_item', { id });
+}
+
 export async function setPopupShortcut(shortcut: string): Promise<string> {
   return invoke<string>('set_popup_shortcut', { shortcut });
 }

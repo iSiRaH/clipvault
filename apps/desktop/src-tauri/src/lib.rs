@@ -3,14 +3,49 @@ mod single_instance;
 
 use clipboard_storage::ClipboardStorage;
 use controllers::{AppState, persist_captured_item};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Listener, Manager};
 use tokio::sync::watch;
 
-use platform_linux::DesktopClipboardProvider;
+use platform_linux::make_provider;
+
+static POPUP_TIMING: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
+// Global-shortcut backends may report key-repeat as additional `Pressed` events.
+// A popup is a toggle, so only the first press in each press/release cycle may
+// change its visibility.
+static POPUP_SHORTCUT_HELD: AtomicBool = AtomicBool::new(false);
+
+fn handle_popup_shortcut(
+    app: &tauri::AppHandle,
+    event: shortcuts::ShortcutEvent,
+    activation_token: Option<&str>,
+) {
+    match event.state {
+        shortcuts::ShortcutState::Pressed => {
+            if !POPUP_SHORTCUT_HELD.swap(true, Ordering::AcqRel) {
+                toggle_popup(app, activation_token);
+            }
+        }
+        shortcuts::ShortcutState::Released => {
+            POPUP_SHORTCUT_HELD.store(false, Ordering::Release);
+        }
+    }
+}
 
 fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
+    {
+        let mut timing = POPUP_TIMING.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(last_toggle) = timing.0 {
+            if now.duration_since(last_toggle) < Duration::from_millis(250) {
+                return;
+            }
+        }
+        timing.0 = Some(now);
+    }
+
     let Some(popup) = app.get_webview_window("popup") else {
         eprintln!("[popup] quick-paste window is unavailable");
         return;
@@ -25,6 +60,10 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
                 }
             }
             Ok(false) => {
+                {
+                    let mut timing = POPUP_TIMING.lock().unwrap_or_else(|e| e.into_inner());
+                    timing.1 = Some(Instant::now());
+                }
                 #[cfg(target_os = "linux")]
                 if let Some(token) = activation_token.as_deref() {
                     use gtk::prelude::GtkWindowExt;
@@ -71,14 +110,10 @@ pub fn run() {
                     }
                 })
                 .with_handler(|app, _shortcut, event| {
-                    if event.state == shortcuts::ShortcutState::Pressed {
-                        toggle_popup(app, None);
-                    }
+                    handle_popup_shortcut(app, event, None);
                 })
                 .with_wayland_handler(|app, _shortcut, event, activation_token| {
-                    if event.state == shortcuts::ShortcutState::Pressed {
-                        toggle_popup(app, activation_token);
-                    }
+                    handle_popup_shortcut(app, event, activation_token);
                 })
                 .build(),
         )
@@ -100,17 +135,29 @@ pub fn run() {
             controllers::open_dashboard_window,
             controllers::open_popup_window,
             controllers::hide_popup_window,
+            controllers::write_clipboard_item,
             controllers::get_dashboard_stats,
         ])
         .on_window_event(|window, event| {
             match window.label() {
                 "popup" => match event {
                     tauri::WindowEvent::Focused(false) => {
-                        if window.is_visible().unwrap_or(false) {
-                            if let Err(error) = window.hide() {
-                                eprintln!(
-                                    "[popup] failed to hide quick-paste window on blur: {error}"
-                                );
+                        // On Wayland the portal can report focus loss immediately after it
+                        // activates a global shortcut. Hiding here makes the popup flash or
+                        // continually disappear while the shortcut is held.
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            let within_grace = POPUP_TIMING
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .1
+                                .is_some_and(|shown| shown.elapsed() < Duration::from_millis(350));
+                            if !within_grace && window.is_visible().unwrap_or(false) {
+                                if let Err(error) = window.hide() {
+                                    eprintln!(
+                                        "[popup] failed to hide quick-paste window on blur: {error}"
+                                    );
+                                }
                             }
                         }
                     }
@@ -143,7 +190,8 @@ pub fn run() {
             }
             let db_path = app.path().app_data_dir()?.join("clipvault.db");
             let storage = Arc::new(ClipboardStorage::open(&db_path)?);
-            let state = AppState::new(Arc::clone(&storage));
+            let provider = make_provider();
+            let state = AppState::new(Arc::clone(&storage), Arc::clone(&provider));
             let duplicate_policy = Arc::clone(&state.duplicate_policy);
             app.manage(state);
 
@@ -178,7 +226,6 @@ pub fn run() {
 
             // Spawn monitoring engine on every supported desktop platform.
             tauri::async_runtime::spawn(async move {
-                let provider = Arc::new(DesktopClipboardProvider::new());
                 clipboard_core::monitor_clipboard(
                     provider,
                     event_tx,
