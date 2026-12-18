@@ -385,6 +385,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         .try_into()
         .map_err(|e| format!("invalid bound shortcuts response: {e}"))?;
     let bound_ids: std::collections::HashSet<_> = bound.into_iter().map(|(id, _)| id).collect();
+    eprintln!("[shortcuts] Wayland BindShortcuts granted: {:?}", bound_ids);
     shortcut_map.retain(|id, _| bound_ids.contains(id));
     if shortcut_map.is_empty() {
         return Err("the desktop portal did not grant the requested shortcut; choose another shortcut in the portal dialog".to_string());
@@ -424,6 +425,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         }
 
         if let Some(shortcut) = shortcut_map.get(&shortcut_id) {
+            eprintln!("[shortcuts] Wayland signal {:?} for {} ({:?})", state, shortcut_id, shortcut);
             let event = ShortcutEvent {
                 id: shortcut.id(),
                 state,

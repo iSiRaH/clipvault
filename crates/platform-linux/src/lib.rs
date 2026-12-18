@@ -4,9 +4,18 @@ use clipboard_core::{ClipboardContent, ClipboardError, ClipboardProvider};
 use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder, ImageFormat};
 use std::borrow::Cow;
 use std::io::Write;
+use std::path::PathBuf;
 use std::process::{Command, Stdio};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
+use zbus::{Connection, Proxy};
+
+const GNOME_EXT_UUID: &str = "clipvault-clipboard@clipvault.com";
+const GNOME_EXT_METADATA: &str = include_str!("../gnome-extension/metadata.json");
+const GNOME_EXT_JS: &str = include_str!("../gnome-extension/extension.js");
+const GNOME_BRIDGE_BUS: &str = "com.clipvault.GnomeBridge";
+const GNOME_BRIDGE_PATH: &str = "/com/clipvault/GnomeBridge";
+const GNOME_BRIDGE_IFACE: &str = "com.clipvault.GnomeBridge";
 
 fn encode_clipboard_image(
     image: arboard::ImageData<'_>,
@@ -68,6 +77,10 @@ impl ClipboardProvider for DesktopClipboardProvider {
     }
 
     async fn write_content(&self, content: &ClipboardContent) -> Result<(), ClipboardError> {
+        if is_gnome_desktop() && gnome_bridge_write(content).await.is_ok() {
+            return Ok(());
+        }
+
         let content = content.clone();
         tokio::task::spawn_blocking(move || {
             let mut clipboard =
@@ -113,6 +126,7 @@ impl ClipboardProvider for DesktopClipboardProvider {
 #[derive(Debug, Clone, Default)]
 pub struct WaylandClipboardProvider {
     data_control_support: Arc<OnceLock<Result<(), String>>>,
+    gnome_ext_install_attempted: Arc<OnceLock<Result<(), String>>>,
 }
 
 impl WaylandClipboardProvider {
@@ -138,31 +152,32 @@ fn probe_data_control() -> Result<(), String> {
             }
         })?;
 
-    std::thread::sleep(Duration::from_millis(150));
-
-    match child.try_wait() {
-        Ok(None) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Ok(())
-        }
-        Ok(Some(status)) => {
-            if status.success() {
-                return Ok(());
+    for _ in 0..20 {
+        std::thread::sleep(Duration::from_millis(25));
+        match child.try_wait() {
+            Ok(None) => continue,
+            Ok(Some(status)) => {
+                if status.success() {
+                    return Ok(());
+                }
+                let output = child.wait_with_output();
+                let stderr = output
+                    .as_ref()
+                    .map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
+                    .unwrap_or_default();
+                return Err(map_wayland_protocol_error(&stderr).to_string());
             }
-            let output = child.wait_with_output();
-            let stderr = output
-                .as_ref()
-                .map(|o| String::from_utf8_lossy(&o.stderr).into_owned())
-                .unwrap_or_default();
-            Err(map_wayland_protocol_error(&stderr).to_string())
-        }
-        Err(error) => {
-            let _ = child.kill();
-            let _ = child.wait();
-            Err(format!("Failed to check wl-paste status: {error}"))
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("Failed to check wl-paste status: {error}"));
+            }
         }
     }
+
+    let _ = child.kill();
+    let _ = child.wait();
+    Ok(())
 }
 
 fn is_gnome_desktop() -> bool {
@@ -285,18 +300,156 @@ fn run_wl_copy(mime: &str, bytes: &[u8]) -> Result<(), ClipboardError> {
     Ok(())
 }
 
+fn install_and_enable_gnome_extension() -> Result<(), String> {
+    let data_home = std::env::var_os("XDG_DATA_HOME")
+        .filter(|v| !v.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME")
+                .filter(|v| !v.is_empty())
+                .map(|home| PathBuf::from(home).join(".local/share"))
+        })
+        .ok_or_else(|| "Could not determine XDG_DATA_HOME or HOME".to_string())?;
+
+    let ext_dir = data_home.join("gnome-shell/extensions").join(GNOME_EXT_UUID);
+    std::fs::create_dir_all(&ext_dir)
+        .map_err(|e| format!("Failed to create GNOME extension directory: {e}"))?;
+
+    let meta_path = ext_dir.join("metadata.json");
+    if std::fs::read_to_string(&meta_path).ok().as_deref() != Some(GNOME_EXT_METADATA) {
+        std::fs::write(&meta_path, GNOME_EXT_METADATA)
+            .map_err(|e| format!("Failed to write {}: {e}", meta_path.display()))?;
+    }
+
+    let js_path = ext_dir.join("extension.js");
+    if std::fs::read_to_string(&js_path).ok().as_deref() != Some(GNOME_EXT_JS) {
+        std::fs::write(&js_path, GNOME_EXT_JS)
+            .map_err(|e| format!("Failed to write {}: {e}", js_path.display()))?;
+    }
+
+    let _ = Command::new("gnome-extensions")
+        .args(["enable", GNOME_EXT_UUID])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+
+    Ok(())
+}
+
+async fn gnome_bridge_read() -> Result<Option<ClipboardContent>, ClipboardError> {
+    let conn = Connection::session()
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("Session D-Bus unavailable: {e}")))?;
+    let proxy = Proxy::new(&conn, GNOME_BRIDGE_BUS, GNOME_BRIDGE_PATH, GNOME_BRIDGE_IFACE)
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("GNOME clipboard bridge unavailable: {e}")))?;
+
+    let (content_type, _mime_type, data): (String, String, Vec<u8>) = proxy
+        .call("GetClipboard", &())
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("GNOME clipboard bridge call failed: {e}")))?;
+
+    if data.is_empty() || content_type.is_empty() {
+        return Ok(None);
+    }
+
+    if content_type == "image" {
+        let decoded = image::load_from_memory_with_format(&data, ImageFormat::Png)
+            .map_err(|error| {
+                ClipboardError::Backend(format!(
+                    "Could not decode GNOME clipboard image: {error}"
+                ))
+            })?;
+        return Ok(Some(ClipboardContent::Image {
+            mime_type: "image/png".into(),
+            data,
+            width: Some(decoded.width()),
+            height: Some(decoded.height()),
+        }));
+    }
+
+    let text = String::from_utf8(data).map_err(|error| {
+        ClipboardError::Backend(format!("GNOME clipboard text was not valid UTF-8: {error}"))
+    })?;
+    if text.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(ClipboardContent::Text(text)))
+    }
+}
+
+async fn gnome_bridge_write(content: &ClipboardContent) -> Result<(), ClipboardError> {
+    let (mime, bytes): (&str, Vec<u8>) = match content {
+        ClipboardContent::Text(text) => ("text/plain;charset=utf-8", text.as_bytes().to_vec()),
+        ClipboardContent::Html(html) => ("text/html", html.as_bytes().to_vec()),
+        ClipboardContent::Image {
+            mime_type, data, ..
+        } => (mime_type.as_str(), data.clone()),
+        ClipboardContent::Files(paths) => (
+            "text/plain;charset=utf-8",
+            paths.join("\n").into_bytes(),
+        ),
+    };
+
+    let conn = Connection::session()
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("Session D-Bus unavailable: {e}")))?;
+    let proxy = Proxy::new(&conn, GNOME_BRIDGE_BUS, GNOME_BRIDGE_PATH, GNOME_BRIDGE_IFACE)
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("GNOME clipboard bridge unavailable: {e}")))?;
+
+    proxy
+        .call::<_, _, ()>("SetClipboard", &(mime, bytes))
+        .await
+        .map_err(|e| ClipboardError::Backend(format!("GNOME clipboard bridge write failed: {e}")))
+}
+
 #[async_trait]
 impl ClipboardProvider for WaylandClipboardProvider {
     async fn read_content(&self) -> Result<Option<ClipboardContent>, ClipboardError> {
-        if let Some(Err(message)) = self.data_control_support.get() {
-            return Err(ClipboardError::Backend(message.clone()));
+        if is_gnome_desktop() {
+            match gnome_bridge_read().await {
+                Ok(content) => return Ok(content),
+                Err(bridge_err) => {
+                    let installer = Arc::clone(&self.gnome_ext_install_attempted);
+                    let install_result = tokio::task::spawn_blocking(move || {
+                        installer
+                            .get_or_init(install_and_enable_gnome_extension)
+                            .clone()
+                    })
+                    .await;
+                    if let Ok(Err(err)) = install_result {
+                        eprintln!("[clipboard] failed to install GNOME extension: {err}");
+                    } else {
+                        eprintln!(
+                            "[clipboard] GNOME bridge unavailable ({bridge_err}); installed/enabled {GNOME_EXT_UUID}. Log out and back in once to activate background clipboard capture."
+                        );
+                    }
+                    return Err(ClipboardError::Backend(
+                        "GNOME Shell clipboard extension installed (clipvault-clipboard@clipvault.com). \
+                         Log out and back in once to enable background clipboard capture on GNOME Wayland."
+                            .into(),
+                    ));
+                }
+            }
         }
 
-        let data_control_support = Arc::clone(&self.data_control_support);
-        tokio::task::spawn_blocking(move || {
-            if let Err(message) = data_control_support.get_or_init(probe_data_control) {
-                return Err(ClipboardError::Backend(message.clone()));
+        let data_control_supported = match self.data_control_support.get() {
+            Some(res) => res.clone(),
+            None => {
+                let support = Arc::clone(&self.data_control_support);
+                tokio::task::spawn_blocking(move || support.get_or_init(probe_data_control).clone())
+                    .await
+                    .map_err(|error| ClipboardError::Task(error.to_string()))?
             }
+        };
+
+        if let Err(message) = data_control_supported {
+            return Err(ClipboardError::Backend(message));
+        }
+
+        tokio::task::spawn_blocking(move || {
             let raw_types = run_wl_paste(&["--list-types"])?;
             if raw_types.is_empty() {
                 return Ok(None);
@@ -347,6 +500,10 @@ impl ClipboardProvider for WaylandClipboardProvider {
     }
 
     async fn write_content(&self, content: &ClipboardContent) -> Result<(), ClipboardError> {
+        if is_gnome_desktop() && gnome_bridge_write(content).await.is_ok() {
+            return Ok(());
+        }
+
         let content = content.clone();
         tokio::task::spawn_blocking(move || match content {
             ClipboardContent::Text(text) => run_wl_copy("text/plain;charset=utf-8", text.as_bytes()),

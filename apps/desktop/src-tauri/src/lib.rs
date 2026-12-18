@@ -4,7 +4,6 @@ mod single_instance;
 use clipboard_storage::ClipboardStorage;
 use controllers::{AppState, persist_captured_item};
 use std::sync::{Arc, Mutex};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use tauri::{Emitter, Listener, Manager};
 use tokio::sync::watch;
@@ -12,25 +11,14 @@ use tokio::sync::watch;
 use platform_linux::make_provider;
 
 static POPUP_TIMING: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
-// Global-shortcut backends may report key-repeat as additional `Pressed` events.
-// A popup is a toggle, so only the first press in each press/release cycle may
-// change its visibility.
-static POPUP_SHORTCUT_HELD: AtomicBool = AtomicBool::new(false);
 
 fn handle_popup_shortcut(
     app: &tauri::AppHandle,
     event: shortcuts::ShortcutEvent,
     activation_token: Option<&str>,
 ) {
-    match event.state {
-        shortcuts::ShortcutState::Pressed => {
-            if !POPUP_SHORTCUT_HELD.swap(true, Ordering::AcqRel) {
-                toggle_popup(app, activation_token);
-            }
-        }
-        shortcuts::ShortcutState::Released => {
-            POPUP_SHORTCUT_HELD.store(false, Ordering::Release);
-        }
+    if event.state == shortcuts::ShortcutState::Pressed {
+        toggle_popup(app, activation_token);
     }
 }
 
@@ -53,7 +41,9 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
     let activation_token = activation_token.map(str::to_owned);
     let popup_for_main = popup.clone();
     if let Err(error) = popup.run_on_main_thread(move || {
-        match popup_for_main.is_visible() {
+        let visible = popup_for_main.is_visible();
+        eprintln!("[popup] toggle_popup: is_visible={visible:?}");
+        match visible {
             Ok(true) => {
                 if let Err(error) = popup_for_main.hide() {
                     eprintln!("[popup] failed to hide quick-paste window: {error}");
@@ -90,7 +80,10 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
 pub fn run() {
     let instance_guard = match single_instance::acquire() {
         single_instance::InstanceLock::Primary(guard) => guard,
-        single_instance::InstanceLock::Secondary => return,
+        single_instance::InstanceLock::Secondary => {
+            eprintln!("[single-instance] another ClipVault instance is already running; focused existing window and exiting");
+            return;
+        }
     };
 
     println!("[TEST] Hello from Rust!");
