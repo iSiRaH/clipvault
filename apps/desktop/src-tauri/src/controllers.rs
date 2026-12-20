@@ -1,7 +1,7 @@
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
-use clipboard_core::{ClipboardContent, ClipboardItem};
+use clipboard_core::{ClipboardContent, ClipboardItem, ClipboardProvider};
 use clipboard_storage::{
     ClipboardStorage, DashboardStats, DuplicatePolicy, InsertOutcome, ItemFilter, StoredItem,
 };
@@ -13,6 +13,7 @@ use uuid::Uuid;
 /// Shared application state exposed to Tauri commands and background tasks.
 pub struct AppState {
     pub storage: Arc<ClipboardStorage>,
+    pub provider: Arc<dyn ClipboardProvider>,
     pub duplicate_policy: Arc<RwLock<DuplicatePolicy>>,
 }
 
@@ -66,9 +67,10 @@ fn save_popup_shortcut<R: tauri::Runtime>(app: &AppHandle<R>, shortcut: &str) ->
 }
 
 impl AppState {
-    pub fn new(storage: Arc<ClipboardStorage>) -> Self {
+    pub fn new(storage: Arc<ClipboardStorage>, provider: Arc<dyn ClipboardProvider>) -> Self {
         Self {
             storage,
+            provider,
             duplicate_policy: Arc::new(RwLock::new(DuplicatePolicy::Bump)),
         }
     }
@@ -401,15 +403,48 @@ pub fn set_popup_shortcut(
 #[tauri::command]
 pub fn open_dashboard_window(app: AppHandle, tab: Option<String>) -> Result<(), String> {
     if let Some(popup) = app.get_webview_window("popup") {
-        let _ = popup.hide();
+        let popup_for_main = popup.clone();
+        let _ = popup.run_on_main_thread(move || {
+            let _ = popup_for_main.hide();
+        });
     }
     if let Some(dashboard) = app.get_webview_window("dashboard") {
-        let _ = dashboard.unminimize();
-        dashboard.show().map_err(|e| e.to_string())?;
-        dashboard.set_focus().map_err(|e| e.to_string())?;
+        let dashboard_for_main = dashboard.clone();
+        dashboard
+            .run_on_main_thread(move || {
+                let _ = dashboard_for_main.unminimize();
+                if let Err(error) = dashboard_for_main.show() {
+                    eprintln!("[dashboard] failed to show dashboard window: {error}");
+                    return;
+                }
+                if let Err(error) = dashboard_for_main.set_focus() {
+                    eprintln!("[dashboard] failed to focus dashboard window: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
     }
     if let Some(target_tab) = tab {
         let _ = app.emit("app://navigate", target_tab);
+    }
+    Ok(())
+}
+
+/// Shows and focuses the quick-paste popup window.
+#[tauri::command]
+pub fn open_popup_window(app: AppHandle) -> Result<(), String> {
+    if let Some(popup) = app.get_webview_window("popup") {
+        let popup_for_main = popup.clone();
+        popup
+            .run_on_main_thread(move || {
+                if let Err(error) = popup_for_main.show() {
+                    eprintln!("[popup] failed to show quick-paste window: {error}");
+                    return;
+                }
+                if let Err(error) = popup_for_main.set_focus() {
+                    eprintln!("[popup] failed to focus quick-paste window: {error}");
+                }
+            })
+            .map_err(|e| e.to_string())?;
     }
     Ok(())
 }
@@ -421,6 +456,26 @@ pub fn hide_popup_window(app: AppHandle) -> Result<(), String> {
         popup.hide().map_err(|e| e.to_string())?;
     }
     Ok(())
+}
+
+/// Writes a stored clipboard item back to the OS clipboard via the native provider.
+#[tauri::command]
+pub async fn write_clipboard_item(
+    state: State<'_, AppState>,
+    id: String,
+) -> Result<(), String> {
+    let uuid = parse_uuid(&id)?;
+    let stored = state
+        .storage
+        .get_item(uuid)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| format!("clipboard item '{id}' not found"))?;
+
+    state
+        .provider
+        .write_content(&stored.item.content)
+        .await
+        .map_err(|e| e.to_string())
 }
 
 /// Returns aggregate statistics for the dashboard overview.

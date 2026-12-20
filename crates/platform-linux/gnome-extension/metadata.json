@@ -1,0 +1,7 @@
+{
+  "uuid": "clipvault-clipboard@clipvault.com",
+  "name": "ClipVault Clipboard Bridge",
+  "description": "Forwards clipboard changes on GNOME Wayland to ClipVault over D-Bus.",
+  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "version": 1
+}

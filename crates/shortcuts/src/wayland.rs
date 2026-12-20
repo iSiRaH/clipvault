@@ -200,6 +200,57 @@ pub async fn run_wayland_shortcuts<R: Runtime>(
     }
 }
 
+fn desktop_entry_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs = Vec::new();
+    if let Some(data_home) = std::env::var_os("XDG_DATA_HOME").filter(|v| !v.is_empty()) {
+        dirs.push(std::path::PathBuf::from(data_home).join("applications"));
+    } else if let Some(home) = std::env::var_os("HOME").filter(|v| !v.is_empty()) {
+        dirs.push(
+            std::path::PathBuf::from(home)
+                .join(".local/share/applications"),
+        );
+    }
+
+    let data_dirs = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".to_string());
+    for dir in std::env::split_paths(&data_dirs) {
+        dirs.push(dir.join("applications"));
+    }
+    dirs
+}
+
+fn ensure_desktop_entry(app_id: &str, app_name: &str) {
+    let filename = format!("{app_id}.desktop");
+    let dirs = desktop_entry_dirs();
+    if dirs.iter().any(|dir| dir.join(&filename).exists()) {
+        return;
+    }
+
+    let Some(user_apps_dir) = dirs.into_iter().next() else {
+        return;
+    };
+    let Ok(exe) = std::env::current_exe() else {
+        return;
+    };
+    if std::fs::create_dir_all(&user_apps_dir).is_err() {
+        return;
+    }
+
+    let entry = format!(
+        "[Desktop Entry]\nType=Application\nName={app_name}\nExec=\"{}\"\nNoDisplay=true\n",
+        exe.display()
+    );
+    let path = user_apps_dir.join(filename);
+    if let Err(err) = std::fs::write(&path, entry) {
+        eprintln!(
+            "[shortcuts] failed to write desktop entry {}: {err}",
+            path.display()
+        );
+    }
+}
+
 async fn run_wayland_shortcuts_inner<R: Runtime>(
     app: AppHandle<R>,
     shortcuts: Vec<Shortcut>,
@@ -216,7 +267,15 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         .to_string();
 
     // Register the app_id with org.freedesktop.host.portal.Registry for unsandboxed apps.
+    // xdg-desktop-portal 1.20+ also requires a matching `<app_id>.desktop` file to resolve app info.
     let app_id = app.config().identifier.clone();
+    let app_name = app
+        .config()
+        .product_name
+        .clone()
+        .unwrap_or_else(|| "ClipVault".to_string());
+    ensure_desktop_entry(&app_id, &app_name);
+
     if let Ok(registry) = Proxy::new(
         &conn,
         PORTAL_BUS_NAME,
@@ -226,9 +285,12 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
     .await
     {
         let opts: HashMap<&str, Value<'_>> = HashMap::new();
-        let _ = registry
+        if let Err(err) = registry
             .call::<_, _, ()>("Register", &(app_id.as_str(), opts))
-            .await;
+            .await
+        {
+            eprintln!("[shortcuts] host portal Registry.Register({app_id}) failed: {err}");
+        }
     }
 
     let portal = Proxy::new(
@@ -323,6 +385,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         .try_into()
         .map_err(|e| format!("invalid bound shortcuts response: {e}"))?;
     let bound_ids: std::collections::HashSet<_> = bound.into_iter().map(|(id, _)| id).collect();
+    eprintln!("[shortcuts] Wayland BindShortcuts granted: {:?}", bound_ids);
     shortcut_map.retain(|id, _| bound_ids.contains(id));
     if shortcut_map.is_empty() {
         return Err("the desktop portal did not grant the requested shortcut; choose another shortcut in the portal dialog".to_string());
@@ -362,6 +425,7 @@ async fn run_wayland_shortcuts_inner<R: Runtime>(
         }
 
         if let Some(shortcut) = shortcut_map.get(&shortcut_id) {
+            eprintln!("[shortcuts] Wayland signal {:?} for {} ({:?})", state, shortcut_id, shortcut);
             let event = ShortcutEvent {
                 id: shortcut.id(),
                 state,

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useAppStore } from '../store/useAppStore';
-import { openDashboardWindow } from '../api/clipboard';
+import { openDashboardWindow, hidePopupWindow } from '../api/clipboard';
 import { ClipboardItem } from '../types';
 import { ClipboardSearch } from './common/ClipboardSearch';
 import { ClipboardFilters } from './common/ClipboardFilters';
@@ -13,7 +14,8 @@ import {
   Trash2, 
   ExternalLink, 
   Pin, 
-  Check 
+  Check,
+  X
 } from 'lucide-react';
 
 export const QuickPopup: React.FC = () => {
@@ -93,9 +95,21 @@ export const QuickPopup: React.FC = () => {
   ].filter(g => g.list.length > 0);
 
   return (
-    <div className="w-[480px] h-[580px] bg-cv-main text-cv-primary flex flex-col rounded-xl border border-cv shadow-2xl overflow-hidden select-none">
+    <div className="w-full h-full bg-cv-main text-cv-primary flex flex-col rounded-xl border border-cv shadow-2xl overflow-hidden select-none">
       {/* Header */}
-      <div className="flex items-center justify-between px-3.5 py-2.5 bg-cv-secondary border-b border-cv">
+      <div
+        data-tauri-drag-region
+        onMouseDown={(e) => {
+          if (e.button !== 0) return;
+          if ((e.target as HTMLElement).closest('button')) return;
+          try {
+            getCurrentWindow().startDragging().catch(() => {});
+          } catch {
+            // Ignore outside Tauri runtime (browser preview)
+          }
+        }}
+        className="flex items-center justify-between px-3.5 py-2.5 bg-cv-secondary border-b border-cv cursor-grab active:cursor-grabbing"
+      >
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-md bg-cv-accent-tint border border-cv-accent flex items-center justify-center text-cv-accent">
             <Sparkles className="w-3.5 h-3.5" />
@@ -123,6 +137,18 @@ export const QuickPopup: React.FC = () => {
             className="p-1.5 rounded-md hover:bg-cv-hover text-cv-secondary hover:text-cv-primary transition-colors"
           >
             <MoreVertical className="w-4 h-4" />
+          </button>
+          <button
+            onClick={() => {
+              hidePopupWindow().catch(() => {
+                setWindowMode('window');
+              });
+            }}
+            title="Close"
+            aria-label="Close popup"
+            className="p-1.5 rounded-md hover:bg-cv-danger-tint text-cv-secondary hover:text-cv-danger transition-colors"
+          >
+            <X className="w-4 h-4" />
           </button>
         </div>
       </div>

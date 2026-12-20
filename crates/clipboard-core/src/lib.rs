@@ -198,6 +198,7 @@ pub enum ClipboardEvent {
 #[async_trait]
 pub trait ClipboardProvider: Send + Sync + 'static {
     async fn read_content(&self) -> Result<Option<ClipboardContent>, ClipboardError>;
+    async fn write_content(&self, content: &ClipboardContent) -> Result<(), ClipboardError>;
 }
 
 /// Polls a clipboard provider and sends newly captured items through a channel.
@@ -209,16 +210,18 @@ pub async fn monitor_clipboard<P>(
     mut shutdown: watch::Receiver<bool>,
     poll_interval: Duration,
 ) where
-    P: ClipboardProvider,
+    P: ClipboardProvider + ?Sized,
 {
     let mut detector = DuplicateDetector::default();
     let mut interval = tokio::time::interval(poll_interval.max(Duration::from_millis(100)));
+    let mut last_error: Option<String> = None;
 
     loop {
         tokio::select! {
             _ = interval.tick() => {
                 match provider.read_content().await {
                     Ok(Some(content)) => {
+                        last_error = None;
                         if !detector.is_duplicate(&content) {
                             let item = ClipboardItem::new(content);
 
@@ -227,12 +230,18 @@ pub async fn monitor_clipboard<P>(
                             }
                         }
                     }
-                    Ok(None) => {}
+                    Ok(None) => {
+                        last_error = None;
+                    }
                     Err(error) => {
-                        if sender.send(
-                            ClipboardEvent::BackendError(error.to_string())
-                        ).await.is_err() {
-                            break;
+                        let message = error.to_string();
+                        if last_error.as_deref() != Some(message.as_str()) {
+                            last_error = Some(message.clone());
+                            if sender.send(
+                                ClipboardEvent::BackendError(message)
+                            ).await.is_err() {
+                                break;
+                            }
                         }
                     }
                 }

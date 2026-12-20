@@ -9,3 +9,4 @@ async-trait = "0.1"
 clipboard-core = { path = "../clipboard-core" }
 image = { version = "0.25", default-features = false, features = ["png"] }
 tokio = { version = "1", features = ["rt", "sync"] }
+zbus = "5"

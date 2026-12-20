@@ -258,8 +258,16 @@ export async function openDashboardWindow(tab?: string): Promise<void> {
   return invoke<void>('open_dashboard_window', { tab: tab ?? null });
 }
 
+export async function openPopupWindow(): Promise<void> {
+  return invoke<void>('open_popup_window');
+}
+
 export async function hidePopupWindow(): Promise<void> {
   return invoke<void>('hide_popup_window');
+}
+
+export async function writeClipboardItem(id: string): Promise<void> {
+  return invoke<void>('write_clipboard_item', { id });
 }
 
 export async function setPopupShortcut(shortcut: string): Promise<string> {
