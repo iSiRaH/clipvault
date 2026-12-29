@@ -174,7 +174,10 @@ export function App() {
 
       <main className="flex-1 overflow-hidden relative flex">
         {windowMode === 'popup' ? (
-          <div className="flex-1 flex flex-col items-center justify-center relative p-6 bg-cv-main">
+          <div
+            onClick={() => setWindowMode('window')}
+            className="flex-1 flex flex-col items-center justify-center relative p-6 bg-cv-main"
+          >
             <div className="absolute top-4 left-6 text-xs text-cv-secondary">
               <span className="text-cv-accent font-semibold">Simulated Desktop Environment:</span>{' '}
               Global trigger{' '}
@@ -182,7 +185,9 @@ export function App() {
                 {settings.popupShortcut}
               </kbd>
             </div>
-            <QuickPopup />
+            <div onClick={(e) => e.stopPropagation()} className="w-[460px] h-[540px]">
+              <QuickPopup />
+            </div>
           </div>
         ) : (
           dashboardView

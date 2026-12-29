@@ -1,5 +1,6 @@
 import React from 'react';
 import { useAppStore } from '../store/useAppStore';
+import { openPopupWindow } from '../api/clipboard';
 import { NavTab } from '../types';
 import appIcon from '../assets/icon.png';
 import { 
@@ -10,11 +11,12 @@ import {
   Image as ImageIcon, 
   FolderArchive, 
   Settings, 
-  ShieldCheck
+  ShieldCheck,
+  Layers
 } from 'lucide-react';
 
 export const Sidebar: React.FC = () => {
-  const { items, activeTab, setActiveTab, isBackendConnected } = useAppStore();
+  const { items, activeTab, setActiveTab, isBackendConnected, settings, setWindowMode } = useAppStore();
 
   const counts = {
     all: items.length,
@@ -87,6 +89,23 @@ export const Sidebar: React.FC = () => {
 
       {/* Settings & System status */}
       <div className="p-3 border-t border-cv space-y-2">
+        <button
+          onClick={() => {
+            openPopupWindow().catch(() => {
+              setWindowMode('popup');
+            });
+          }}
+          className="w-full flex items-center justify-between px-2.5 py-2 rounded-lg text-xs font-medium transition-colors border border-transparent text-cv-secondary cv-nav-hover"
+        >
+          <div className="flex items-center gap-2.5">
+            <Layers className="w-4 h-4 text-cv-secondary" />
+            <span>Quick Popup</span>
+          </div>
+          <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-cv-inset border border-cv text-cv-muted truncate max-w-[84px]">
+            {settings.popupShortcut}
+          </span>
+        </button>
+
         <button
           onClick={() => setActiveTab('settings')}
           className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-xs font-medium transition-colors border ${

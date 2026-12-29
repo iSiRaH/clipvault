@@ -1,15 +1,39 @@
 mod controllers;
+mod single_instance;
 
 use clipboard_storage::ClipboardStorage;
 use controllers::{AppState, persist_captured_item};
-use std::sync::Arc;
-use std::time::Duration;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use tauri::{Emitter, Listener, Manager};
 use tokio::sync::watch;
 
-use platform_linux::DesktopClipboardProvider;
+use platform_linux::make_provider;
+
+static POPUP_TIMING: Mutex<(Option<Instant>, Option<Instant>)> = Mutex::new((None, None));
+
+fn handle_popup_shortcut(
+    app: &tauri::AppHandle,
+    event: shortcuts::ShortcutEvent,
+    activation_token: Option<&str>,
+) {
+    if event.state == shortcuts::ShortcutState::Pressed {
+        toggle_popup(app, activation_token);
+    }
+}
 
 fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
+    {
+        let mut timing = POPUP_TIMING.lock().unwrap_or_else(|e| e.into_inner());
+        let now = Instant::now();
+        if let Some(last_toggle) = timing.0 {
+            if now.duration_since(last_toggle) < Duration::from_millis(250) {
+                return;
+            }
+        }
+        timing.0 = Some(now);
+    }
+
     let Some(popup) = app.get_webview_window("popup") else {
         eprintln!("[popup] quick-paste window is unavailable");
         return;
@@ -17,13 +41,19 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
     let activation_token = activation_token.map(str::to_owned);
     let popup_for_main = popup.clone();
     if let Err(error) = popup.run_on_main_thread(move || {
-        match popup_for_main.is_visible() {
+        let visible = popup_for_main.is_visible();
+        eprintln!("[popup] toggle_popup: is_visible={visible:?}");
+        match visible {
             Ok(true) => {
                 if let Err(error) = popup_for_main.hide() {
                     eprintln!("[popup] failed to hide quick-paste window: {error}");
                 }
             }
             Ok(false) => {
+                {
+                    let mut timing = POPUP_TIMING.lock().unwrap_or_else(|e| e.into_inner());
+                    timing.1 = Some(Instant::now());
+                }
                 #[cfg(target_os = "linux")]
                 if let Some(token) = activation_token.as_deref() {
                     use gtk::prelude::GtkWindowExt;
@@ -48,6 +78,14 @@ fn toggle_popup(app: &tauri::AppHandle, activation_token: Option<&str>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    let instance_guard = match single_instance::acquire() {
+        single_instance::InstanceLock::Primary(guard) => guard,
+        single_instance::InstanceLock::Secondary => {
+            eprintln!("[single-instance] another ClipVault instance is already running; focused existing window and exiting");
+            return;
+        }
+    };
+
     println!("[TEST] Hello from Rust!");
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
@@ -65,14 +103,10 @@ pub fn run() {
                     }
                 })
                 .with_handler(|app, _shortcut, event| {
-                    if event.state == shortcuts::ShortcutState::Pressed {
-                        toggle_popup(app, None);
-                    }
+                    handle_popup_shortcut(app, event, None);
                 })
                 .with_wayland_handler(|app, _shortcut, event, activation_token| {
-                    if event.state == shortcuts::ShortcutState::Pressed {
-                        toggle_popup(app, activation_token);
-                    }
+                    handle_popup_shortcut(app, event, activation_token);
                 })
                 .build(),
         )
@@ -92,13 +126,65 @@ pub fn run() {
             controllers::set_duplicate_policy,
             controllers::set_popup_shortcut,
             controllers::open_dashboard_window,
+            controllers::open_popup_window,
             controllers::hide_popup_window,
+            controllers::write_clipboard_item,
             controllers::get_dashboard_stats,
         ])
-        .setup(|app| {
+        .on_window_event(|window, event| {
+            match window.label() {
+                "popup" => match event {
+                    tauri::WindowEvent::Focused(false) => {
+                        // On Wayland the portal can report focus loss immediately after it
+                        // activates a global shortcut. Hiding here makes the popup flash or
+                        // continually disappear while the shortcut is held.
+                        #[cfg(not(target_os = "linux"))]
+                        {
+                            let within_grace = POPUP_TIMING
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .1
+                                .is_some_and(|shown| shown.elapsed() < Duration::from_millis(350));
+                            if !within_grace && window.is_visible().unwrap_or(false) {
+                                if let Err(error) = window.hide() {
+                                    eprintln!(
+                                        "[popup] failed to hide quick-paste window on blur: {error}"
+                                    );
+                                }
+                            }
+                        }
+                    }
+                    tauri::WindowEvent::CloseRequested { api, .. } => {
+                        api.prevent_close();
+                        if let Err(error) = window.hide() {
+                            eprintln!(
+                                "[popup] failed to hide quick-paste window on close: {error}"
+                            );
+                        }
+                    }
+                    _ => {}
+                },
+                "dashboard" => {
+                    if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                        api.prevent_close();
+                        if let Err(error) = window.hide() {
+                            eprintln!(
+                                "[dashboard] failed to hide dashboard window on close: {error}"
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        })
+        .setup(move |app| {
+            if let Some(guard) = instance_guard {
+                guard.spawn_listener(app.handle().clone());
+            }
             let db_path = app.path().app_data_dir()?.join("clipvault.db");
             let storage = Arc::new(ClipboardStorage::open(&db_path)?);
-            let state = AppState::new(Arc::clone(&storage));
+            let provider = make_provider();
+            let state = AppState::new(Arc::clone(&storage), Arc::clone(&provider));
             let duplicate_policy = Arc::clone(&state.duplicate_policy);
             app.manage(state);
 
@@ -133,7 +219,6 @@ pub fn run() {
 
             // Spawn monitoring engine on every supported desktop platform.
             tauri::async_runtime::spawn(async move {
-                let provider = Arc::new(DesktopClipboardProvider::new());
                 clipboard_core::monitor_clipboard(
                     provider,
                     event_tx,

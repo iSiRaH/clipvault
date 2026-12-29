@@ -19,6 +19,7 @@ import {
   setClipboardItemPinned,
   setDuplicatePolicy,
   setPopupShortcut as registerPopupShortcut,
+  writeClipboardItem,
 } from '../api/clipboard';
 
 const SETTINGS_STORAGE_KEY = 'clipvault.settings';
@@ -174,10 +175,23 @@ export const useAppStore = create<AppStore>((set, get) => ({
   },
 
   copyItem: (item) => {
+    const label = item.title || item.preview.slice(0, 24);
+    if (get().isBackendConnected) {
+      writeClipboardItem(item.id)
+        .then(() => {
+          get().showToast(`Copied to clipboard: ${label}...`);
+        })
+        .catch((error) => {
+          const message = error instanceof Error ? error.message : String(error);
+          get().showToast(`Failed to copy: ${message}`);
+        });
+      return;
+    }
+
     if (typeof navigator !== 'undefined' && navigator.clipboard) {
       navigator.clipboard.writeText(item.fullContent);
     }
-    get().showToast(`Copied to clipboard: ${item.title || item.preview.slice(0, 24)}...`);
+    get().showToast(`Copied to clipboard: ${label}...`);
   },
 
   togglePin: (id) => {
